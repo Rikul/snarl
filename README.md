@@ -1,5 +1,7 @@
 # snarl
 
+[![CI](https://github.com/Rikul/snarl/actions/workflows/ci.yml/badge.svg)](https://github.com/Rikul/snarl/actions/workflows/ci.yml)
+
 Find the tangles: code health scores per file and per function.
 
 `snarl` is a command-line tool that gives every **file** and every **function** in a codebase a
