@@ -14,7 +14,7 @@ from .discovery import discover
 from .languages.registry import resolve_langs
 from .metrics.duplication import apply_duplication
 from .report import html, json_out, text
-from .report.common import SORTS, Report
+from .report.common import DEFAULT_TOP, SORTS, Report
 from .scoring import grade, repo_score, score_file
 
 DEFAULT_HTML_OUTPUT = "snarl-report.html"
@@ -81,7 +81,7 @@ def build_report(path: Path, *, use_git: bool | None, since: str, diff_ref: str 
               show_default=True, help="Sections to show in text output.")
 @click.option("--sort", type=click.Choice(SORTS), default="score", show_default=True,
               help="Ranking for files and functions.")
-@click.option("--top", type=click.IntRange(min=0), default=20, show_default=True,
+@click.option("--top", type=click.IntRange(min=0), default=DEFAULT_TOP, show_default=True,
               help="Rows per section (0 = all). In JSON, limits worst_functions only.")
 @click.option("--flagged", "flagged_only", is_flag=True,
               help="Show only flagged functions in the function section.")

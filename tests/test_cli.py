@@ -68,3 +68,45 @@ def test_bad_language_is_usage_error(tmp_path):
 def test_git_required_but_missing(tmp_path):
     res = CliRunner().invoke(main, [str(tmp_path), "--git"])
     assert res.exit_code == 2 and "not inside a git repository" in res.output
+
+
+def _three_files(tmp_path, fixtures_dir):
+    root = tmp_path / "three"
+    root.mkdir()
+    for name in ("sample.py", "sample.go", "sample.rs"):
+        shutil.copy(fixtures_dir / name, root / name)
+    return str(root)
+
+
+def test_hidden_rows_are_reported(tmp_path, fixtures_dir):
+    res = CliRunner().invoke(main, [_three_files(tmp_path, fixtures_dir), "--no-git",
+                                    "--top", "2"])
+    assert "Worst 2 of 3 files" in res.output
+    assert "… 1 more file (use --top 0 to show all)" in res.output
+    assert "Worst 2 of 6 functions" in res.output
+    assert "… 4 more functions" in res.output
+
+
+def test_top_zero_shows_everything(tmp_path, fixtures_dir):
+    res = CliRunner().invoke(main, [_three_files(tmp_path, fixtures_dir), "--no-git",
+                                    "--top", "0"])
+    assert "more file" not in res.output and "more function" not in res.output
+    assert "Worst files (sorted by score)" in res.output
+
+
+def test_default_shows_40_rows(tmp_path):
+    root = tmp_path / "many"
+    root.mkdir()
+    (root / "m.py").write_text("".join(f"def f{i}(x):\n    return x\n\n" for i in range(45)))
+    res = CliRunner().invoke(main, [str(root), "--no-git", "--view", "functions"])
+    rows = [line for line in res.output.splitlines() if "m.py:" in line]
+    assert len(rows) == 40
+    assert "Worst 40 of 45 functions" in res.output and "… 5 more functions" in res.output
+
+
+def test_json_reports_total_functions(tmp_path, fixtures_dir):
+    res = CliRunner().invoke(main, [str(project(tmp_path, fixtures_dir)), "--no-git",
+                                    "--format", "json", "--top", "3"])
+    data = json.loads(res.output)
+    assert len(data["worst_functions"]) == 3
+    assert data["worst_functions_total"] == 25

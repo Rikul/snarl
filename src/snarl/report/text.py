@@ -7,7 +7,7 @@ import shutil
 import sys
 from dataclasses import dataclass
 
-from .common import Report, sorted_files, worst_functions
+from .common import DEFAULT_TOP, Report, sorted_files, worst_functions
 
 GRADE_COLORS = {"A": "32", "B": "36", "C": "33", "D": "35", "F": "1;31"}
 GAP = "  "
@@ -120,7 +120,24 @@ def _function_columns(pairs) -> list[Col]:
     ]
 
 
-def render(report: Report, view: str = "all", sort: str = "score", top: int = 20,
+def _dim(s: str, color: bool) -> str:
+    return f"\033[2m{s}\033[0m" if color else s
+
+
+def _cut(rows: list, top: int) -> tuple[list, int]:
+    """The first `top` rows (all when top is 0) and how many were left out."""
+    shown = rows[:top] if top else rows
+    return shown, len(rows) - len(shown)
+
+
+def _more(hidden: int, noun: str, color: bool) -> list[str]:
+    if not hidden:
+        return []
+    plural = noun if hidden == 1 else noun + "s"
+    return [_dim(f"… {hidden} more {plural} (use --top 0 to show all)", color)]
+
+
+def render(report: Report, view: str = "all", sort: str = "score", top: int = DEFAULT_TOP,
            flagged_only: bool = False, stream=None) -> str:
     stream = stream or sys.stdout
     color = use_color(stream)
@@ -128,16 +145,24 @@ def render(report: Report, view: str = "all", sort: str = "score", top: int = 20
     out = [_bold(_summary(report), color)]
 
     if view in ("all", "files"):
-        files = sorted_files(report, sort, top)
-        out += ["", _bold(f"Worst files (sorted by {sort})", color)]
+        files, hidden = _cut(sorted_files(report, sort), top)
+        count = f" {len(files)} of {len(files) + hidden}" if hidden else ""
+        out += ["", _bold(f"Worst{count} files (sorted by {sort})", color)]
         out += render_table(_file_columns(report, files), width, color) if files else [
             "  (no files)"]
+        out += _more(hidden, "file", color)
 
     if view in ("all", "functions"):
-        pairs = worst_functions(report, sort, top, flagged_only)
-        title = "Flagged functions" if flagged_only else "Worst functions"
+        pairs, hidden = _cut(worst_functions(report, sort, 0, flagged_only), top)
+        total = len(pairs) + hidden
+        if flagged_only:
+            title = f"Flagged functions: {len(pairs)} of {total}" if hidden else (
+                "Flagged functions")
+        else:
+            title = f"Worst {len(pairs)} of {total} functions" if hidden else "Worst functions"
         out += ["", _bold(f"{title} across all files (sorted by {sort})", color)]
         empty = "  (none)" if flagged_only else "  (no functions)"
         out += render_table(_function_columns(pairs), width, color) if pairs else [empty]
+        out += _more(hidden, "function", color)
 
     return "\n".join(out) + "\n"

@@ -10,6 +10,7 @@ from ..models import FileMetrics, FunctionMetrics
 from ..scoring import GRADES
 
 SORTS = ("score", "hotspot", "ccn", "loc")
+DEFAULT_TOP = 40  # rows per section unless --top says otherwise
 
 
 @dataclass

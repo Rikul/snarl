@@ -62,7 +62,7 @@ snarl --min-score 60 --min-function-score 40
 | `--exclude GLOB` | Extra gitignore-style excludes (repeatable) |
 | `--view all\|files\|functions` | Which sections the text output shows |
 | `--sort score\|hotspot\|ccn\|loc` | Ranking used by both sections |
-| `--top N` | Rows per section (default 20, 0 = all). In JSON it limits `worst_functions` only |
+| `--top N` | Rows per section (default 40, 0 = all). Text output says how many rows were left out. In JSON it limits `worst_functions` only; `worst_functions_total` gives the full count |
 | `--flagged` | Show only flagged functions in the function section |
 | `--min-score N` | Exit 1 if any file scores below N |
 | `--min-function-score N` | Exit 1 if any function scores below N |
