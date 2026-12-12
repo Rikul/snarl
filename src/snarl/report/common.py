@@ -1,0 +1,91 @@
+"""The assembled report and the sorting/selection every output format shares."""
+
+from __future__ import annotations
+
+import time
+from collections import Counter
+from dataclasses import dataclass, field
+
+from ..models import FileMetrics, FunctionMetrics
+from ..scoring import GRADES
+
+SORTS = ("score", "hotspot", "ccn", "loc")
+
+
+@dataclass
+class Report:
+    root: str
+    files: list[FileMetrics]
+    repo_score: float
+    repo_grade: str
+    git: bool = False
+    since: str | None = None
+    diff_ref: str | None = None
+    skipped: list[tuple[str, str]] = field(default_factory=list)
+    generated_at: float = field(default_factory=time.time)
+
+    @property
+    def function_count(self) -> int:
+        return sum(len(f.functions) for f in self.files)
+
+    @property
+    def flagged_count(self) -> int:
+        return sum(f.flagged_functions for f in self.files)
+
+    @property
+    def sloc(self) -> int:
+        return sum(f.sloc for f in self.files)
+
+    def grade_counts(self) -> dict[str, int]:
+        counts = Counter(f.grade for f in self.files)
+        return {g: counts.get(g, 0) for g in [*(letter for _, letter in GRADES), "F"]}
+
+    def summary(self) -> dict:
+        return {
+            "root": self.root,
+            "score": self.repo_score,
+            "grade": self.repo_grade,
+            "files": len(self.files),
+            "functions": self.function_count,
+            "flagged_functions": self.flagged_count,
+            "sloc": self.sloc,
+            "grades": self.grade_counts(),
+            "git": self.git,
+            "since": self.since if self.git else None,
+            "diff_ref": self.diff_ref,
+            "skipped": [{"path": p, "reason": r} for p, r in self.skipped],
+            "generated_at": int(self.generated_at),
+        }
+
+
+def function_hotspot(file: FileMetrics, fn: FunctionMetrics) -> float | None:
+    if file.churn is None:
+        return None
+    return round(file.churn * (100.0 - fn.score), 1)
+
+
+def sorted_files(report: Report, sort: str = "score", top: int = 0) -> list[FileMetrics]:
+    keys = {
+        "score": lambda f: (f.score, -f.sloc, f.path),
+        "hotspot": lambda f: (-(f.hotspot or 0), f.score, f.path),
+        "ccn": lambda f: (-f.max_ccn, f.score, f.path),
+        "loc": lambda f: (-f.sloc, f.score, f.path),
+    }
+    files = sorted(report.files, key=keys[sort])
+    return files[:top] if top else files
+
+
+def worst_functions(
+    report: Report, sort: str = "score", top: int = 0, flagged_only: bool = False
+) -> list[tuple[FileMetrics, FunctionMetrics]]:
+    """Functions ranked across all files, independent of how their files score."""
+    pairs = [(f, fn) for f in report.files for fn in f.functions
+             if fn.flagged or not flagged_only]
+    keys = {
+        "score": lambda p: (p[1].score, -p[1].sloc, p[0].path, p[1].start_line),
+        "hotspot": lambda p: (-(function_hotspot(*p) or 0), p[1].score, p[0].path),
+        "ccn": lambda p: (-p[1].ccn, p[1].score, p[0].path),
+        "loc": lambda p: (-p[1].sloc, p[1].score, p[0].path),
+    }
+    pairs.sort(key=keys[sort])
+    return pairs[:top] if top else pairs

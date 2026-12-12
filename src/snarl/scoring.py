@@ -1,0 +1,118 @@
+"""Turn raw metrics into 0-100 scores, A-F grades, reasons and flags.
+
+Each metric has an (ok, bad) threshold pair. Its penalty is 0 at or below `ok`, rises
+linearly to 1.0 at `bad`, and stays at 1.0 beyond. A score is 100 minus the weighted sum
+of penalties (weights add up to 1), so it is always within 0-100.
+"""
+
+from __future__ import annotations
+
+from .models import FileMetrics, FunctionMetrics
+
+# metric attribute -> (label, ok, bad, weight)
+FUNCTION_RULES: dict[str, tuple[str, float, float, float]] = {
+    "cognitive": ("cognitive", 15, 40, 0.25),
+    "ccn": ("CCN", 10, 25, 0.20),
+    "sloc": ("length", 30, 100, 0.20),
+    "nesting": ("nesting", 3, 6, 0.20),
+    "params": ("params", 4, 8, 0.10),
+    "exits": ("exits", 4, 10, 0.05),
+}
+
+# File-level rules; `todo_density` is TODOs per 100 SLOC.
+FILE_RULES: dict[str, tuple[str, float, float, float]] = {
+    "sloc": ("file length", 400, 1500, 0.40),
+    "duplication": ("duplication %", 5, 25, 0.30),
+    "function_count": ("functions", 30, 80, 0.20),
+    "todo_density": ("TODOs/100 lines", 1, 5, 0.10),
+}
+
+# How the file score blends its parts.
+FILE_WEIGHT_AVG = 0.70    # SLOC-weighted average of function scores
+FILE_WEIGHT_WORST = 0.15  # the worst function, so one monster can't hide in the average
+FILE_WEIGHT_FILE = 0.15   # file-level metrics
+
+FLAG_SCORE = 60  # functions scoring below this are flagged
+GRADES = ((90, "A"), (75, "B"), (60, "C"), (40, "D"))
+MAX_REASONS = 3
+
+
+def penalty(value: float, ok: float, bad: float) -> float:
+    if value <= ok:
+        return 0.0
+    if value >= bad:
+        return 1.0
+    return (value - ok) / (bad - ok)
+
+
+def grade(score: float) -> str:
+    for cutoff, letter in GRADES:
+        if score >= cutoff:
+            return letter
+    return "F"
+
+
+def _fmt(v: float) -> str:
+    return f"{v:g}" if isinstance(v, float) else str(v)
+
+
+def _apply_rules(values: dict, rules: dict) -> tuple[float, list[tuple[float, str]]]:
+    total = 0.0
+    contributions = []
+    for key, (label, ok, bad, weight) in rules.items():
+        p = penalty(values[key], ok, bad)
+        if p > 0:
+            total += weight * p
+            contributions.append((weight * p, f"{label} {_fmt(values[key])} (ok ≤{_fmt(ok)})"))
+    contributions.sort(key=lambda c: -c[0])
+    return max(0.0, 100.0 - 100.0 * total), contributions
+
+
+def score_function(fn: FunctionMetrics) -> FunctionMetrics:
+    values = {k: getattr(fn, k) for k in FUNCTION_RULES}
+    score, contributions = _apply_rules(values, FUNCTION_RULES)
+    fn.score = round(score, 1)
+    fn.grade = grade(fn.score)
+    fn.reasons = [text for _, text in contributions[:MAX_REASONS]]
+    at_bad = any(values[k] >= bad for k, (_, _, bad, _) in FUNCTION_RULES.items())
+    fn.flagged = fn.score < FLAG_SCORE or at_bad
+    return fn
+
+
+def score_file(fm: FileMetrics) -> FileMetrics:
+    for fn in fm.functions:
+        score_function(fn)
+    values = {
+        "sloc": fm.sloc,
+        "duplication": fm.duplication,
+        "function_count": len(fm.functions),
+        "todo_density": round(100.0 * fm.todo_count / fm.sloc, 2) if fm.sloc else 0.0,
+    }
+    file_level, contributions = _apply_rules(values, FILE_RULES)
+    reasons = [text for _, text in contributions]
+
+    if fm.functions:
+        weights = [max(fn.sloc, 1) for fn in fm.functions]
+        avg = sum(fn.score * w for fn, w in zip(fm.functions, weights, strict=True)) / sum(weights)
+        worst = min(fm.functions, key=lambda fn: fn.score)
+        score = (FILE_WEIGHT_AVG * avg + FILE_WEIGHT_WORST * worst.score
+                 + FILE_WEIGHT_FILE * file_level)
+        if worst.score < 100:
+            reasons.insert(0, f"worst function {worst.name} ({worst.score:g})")
+    else:
+        score = file_level
+
+    fm.score = round(score, 1)
+    fm.grade = grade(fm.score)
+    fm.reasons = reasons[:MAX_REASONS]
+    fm.flagged_functions = sum(1 for fn in fm.functions if fn.flagged)
+    if fm.churn is not None:
+        fm.hotspot = round(fm.churn * (100.0 - fm.score), 1)
+    return fm
+
+
+def repo_score(files: list[FileMetrics]) -> float:
+    weights = [max(f.sloc, 1) for f in files]
+    if not files:
+        return 100.0
+    return round(sum(f.score * w for f, w in zip(files, weights, strict=True)) / sum(weights), 1)

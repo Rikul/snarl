@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code health: {{ summary.root }}</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e4e4df;
+    --a: #2e7d32; --b: #00838f; --c: #b88a00; --d: #c2410c; --f: #b71c1c; --accent: #3949ab;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161615; --panel: #1f1f1d; --text: #ececea; --muted: #9a9a94; --line: #34342f;
+      --a: #66bb6a; --b: #4dd0e1; --c: #ffd54f; --d: #ff8a50; --f: #ef5350; --accent: #8c9eff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--text); }
+  header { padding: 20px 28px 8px; }
+  h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
+  .muted { color: var(--muted); }
+  .cards { display: flex; flex-wrap: wrap; gap: 12px; padding: 12px 28px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+          padding: 12px 16px; min-width: 140px; }
+  .card .big { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .card .label { color: var(--muted); font-size: 12px; text-transform: uppercase;
+                 letter-spacing: .04em; }
+  .dist { display: flex; height: 10px; border-radius: 5px; overflow: hidden; margin-top: 8px;
+          width: 220px; background: var(--line); }
+  .dist span { display: block; height: 100%; }
+  .legend { font-size: 12px; margin-top: 6px; display: flex; gap: 10px; }
+  .g-A { color: var(--a); } .g-B { color: var(--b); } .g-C { color: var(--c); }
+  .g-D { color: var(--d); } .g-F { color: var(--f); }
+  .bg-A { background: var(--a); } .bg-B { background: var(--b); } .bg-C { background: var(--c); }
+  .bg-D { background: var(--d); } .bg-F { background: var(--f); }
+  main { padding: 0 28px 40px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-top: 8px; }
+  .tabs button { background: none; border: 0; padding: 10px 14px; font: inherit;
+                 color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; }
+  .tabs button.active { color: var(--text); border-bottom-color: var(--accent);
+                        font-weight: 600; }
+  .toolbar { display: flex; gap: 14px; align-items: center; padding: 12px 0; flex-wrap: wrap; }
+  .toolbar input[type=search] { padding: 6px 10px; border: 1px solid var(--line);
+       border-radius: 6px; background: var(--panel); color: var(--text); min-width: 260px;
+       font: inherit; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel);
+          border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left;
+           vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted);
+       cursor: pointer; user-select: none; white-space: nowrap; position: sticky; top: 0;
+       background: var(--panel); }
+  th.sorted::after { content: " ▲"; } th.sorted.desc::after { content: " ▼"; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;
+            word-break: break-all; }
+  .grade { font-weight: 700; display: inline-block; min-width: 4.2em; }
+  td:first-child { white-space: nowrap; }
+  .flag { color: var(--f); font-weight: 600; white-space: nowrap; }
+  .chip { display: inline-block; padding: 1px 8px; margin: 1px 4px 1px 0; border-radius: 10px;
+          background: var(--bg); border: 1px solid var(--line); font-size: 12px;
+          color: var(--muted); }
+  tr.file-row { cursor: pointer; }
+  tr.file-row:hover td { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  tr.detail td { background: var(--bg); padding: 8px 10px 12px 34px; }
+  tr.detail table { font-size: 13px; }
+  tr.is-flagged td { background: color-mix(in srgb, var(--f) 9%, transparent); }
+  .caret { display: inline-block; width: 1em; color: var(--muted); }
+  #hotspot { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+             margin-top: 12px; padding: 8px; }
+  #hotspot svg text { fill: var(--muted); font-size: 11px; }
+  #hotspot circle { fill-opacity: .7; }
+  .empty { padding: 18px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>snarl · code health report</h1>
+  <div class="muted">{{ summary.root }} · generated {{ generated }}
+    {% if summary.diff_ref %} · files changed vs {{ summary.diff_ref }}{% endif %}
+    {% if summary.git %} · churn since {{ summary.since }}{% endif %}</div>
+</header>
+
+<section class="cards">
+  <div class="card">
+    <div class="label">Repo health</div>
+    <div class="big g-{{ summary.grade }}">{{ summary.grade }} {{ summary.score }}</div>
+  </div>
+  <div class="card"><div class="label">Files</div><div class="big">{{ summary.files }}</div></div>
+  <div class="card"><div class="label">Functions</div>
+    <div class="big">{{ summary.functions }}</div></div>
+  <div class="card"><div class="label">Flagged functions</div>
+    <div class="big {% if summary.flagged_functions %}g-F{% endif %}">⚠ {{ summary.flagged_functions }}</div></div>
+  <div class="card"><div class="label">Source lines</div><div class="big">{{ summary.sloc }}</div></div>
+  <div class="card">
+    <div class="label">File grades</div>
+    <div class="dist" id="dist"></div>
+    <div class="legend" id="legend"></div>
+  </div>
+</section>
+
+<main>
+  <div class="tabs">
+    <button data-tab="files" class="active">Files</button>
+    <button data-tab="functions">Functions</button>
+    {% if summary.git %}<button data-tab="hotspots">Hotspots</button>{% endif %}
+  </div>
+
+  <div class="toolbar">
+    <input type="search" id="filter" placeholder="Filter by path or function name">
+    <label><input type="checkbox" id="flagged"> Flagged only</label>
+    <span class="muted" id="count"></span>
+  </div>
+
+  <div id="view"></div>
+</main>
+
+<script id="data" type="application/json">{{ payload | safe }}</script>
+<script>
+(() => {
+  const DATA = JSON.parse(document.getElementById("data").textContent);
+  const S = DATA.summary;
+  const GIT = !!S.git;
+  const FUNCS = [];
+  DATA.files.forEach(f => f.functions.forEach(fn => FUNCS.push({...fn, path: f.path, file: f})));
+
+  const state = { tab: "files", filter: "", flagged: false,
+                  sort: { files: ["score", 1], functions: ["score", 1] }, open: new Set() };
+
+  const esc = s => String(s ?? "").replace(/[&<>"']/g,
+    c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+  const grade = (g, s) => `<span class="grade g-${g}">${g} ${Number(s).toFixed(1)}</span>`;
+  const chips = rs => (rs || []).map(r => `<span class="chip">${esc(r)}</span>`).join("");
+
+  // Grade distribution card.
+  const total = Math.max(1, S.files);
+  document.getElementById("dist").innerHTML = Object.entries(S.grades)
+    .map(([g, n]) => `<span class="bg-${g}" style="width:${100 * n / total}%" title="${g}: ${n}"></span>`)
+    .join("");
+  document.getElementById("legend").innerHTML = Object.entries(S.grades)
+    .map(([g, n]) => `<span class="g-${g}">${g} ${n}</span>`).join("");
+
+  const FILE_COLS = [
+    ["score", "Grade", f => grade(f.grade, f.score), "", f => f.score],
+    ["flagged_functions", "⚠", f => f.flagged_functions ? `<span class="flag">⚠ ${f.flagged_functions}</span>` : "", "num", f => f.flagged_functions],
+    ["path", "Path", f => esc(f.path), "path", f => f.path],
+    ["lang", "Lang", f => esc(f.lang), "", f => f.lang],
+    ["sloc", "SLOC", f => f.sloc, "num", f => f.sloc],
+    ["fns", "Fns", f => f.functions.length, "num", f => f.functions.length],
+    ["max_ccn", "Max CCN", f => f.max_ccn, "num", f => f.max_ccn],
+    ["duplication", "Dup %", f => f.duplication, "num", f => f.duplication],
+    ...(GIT ? [["churn", "Churn", f => f.churn ?? 0, "num", f => f.churn ?? 0],
+               ["hotspot", "Hotspot", f => f.hotspot ?? 0, "num", f => f.hotspot ?? 0]] : []),
+    ["reasons", "Why", f => chips(f.reasons), "", f => (f.reasons || []).join()],
+  ];
+  const FN_COLS = [
+    ["score", "Grade", fn => grade(fn.grade, fn.score), "", fn => fn.score],
+    ["flagged", "⚠", fn => fn.flagged ? '<span class="flag">⚠</span>' : "", "num", fn => fn.flagged ? 1 : 0],
+    ["name", "Function", fn => esc(fn.name), "path", fn => fn.name],
+    ["location", "Location", fn => esc(`${fn.path}:${fn.start_line}`), "path", fn => fn.path + ":" + String(fn.start_line).padStart(7, "0")],
+    ["ccn", "CCN", fn => fn.ccn, "num", fn => fn.ccn],
+    ["cognitive", "Cognitive", fn => fn.cognitive, "num", fn => fn.cognitive],
+    ["nesting", "Nesting", fn => fn.nesting, "num", fn => fn.nesting],
+    ["sloc", "SLOC", fn => fn.sloc, "num", fn => fn.sloc],
+    ["params", "Params", fn => fn.params, "num", fn => fn.params],
+    ["exits", "Exits", fn => fn.exits, "num", fn => fn.exits],
+    ["file_grade", "File", fn => `<span class="g-${fn.file.grade}">${fn.file.grade}</span>`, "", fn => fn.file.score],
+    ["reasons", "Why", fn => chips(fn.reasons), "", fn => (fn.reasons || []).join()],
+  ];
+
+  function sortRows(rows, cols, [key, dir]) {
+    const col = cols.find(c => c[0] === key) || cols[0];
+    return rows.slice().sort((a, b) => {
+      const x = col[4](a), y = col[4](b);
+      return (x < y ? -1 : x > y ? 1 : 0) * dir;
+    });
+  }
+
+  function header(cols, sortState, tab) {
+    return "<tr>" + cols.map(([key, label, , cls]) => {
+      const on = sortState[0] === key;
+      return `<th class="${cls} ${on ? "sorted" : ""} ${on && sortState[1] < 0 ? "desc" : ""}"
+                  data-sort="${key}" data-table="${tab}">${label}</th>`;
+    }).join("") + "</tr>";
+  }
+
+  function fnTable(fns) {
+    if (!fns.length) return '<div class="empty">No functions.</div>';
+    const cols = FN_COLS.filter(c => c[0] !== "location" && c[0] !== "file_grade");
+    return `<table><thead><tr>${cols.map(c => `<th class="${c[3]}">${c[1]}</th>`).join("")}</tr></thead><tbody>` +
+      fns.map(fn => `<tr class="${fn.flagged ? "is-flagged" : ""}">` +
+        cols.map(c => `<td class="${c[3]}">${c[0] === "name" ? esc(fn.name) + ` <span class="muted">:${fn.start_line}</span>` : c[2](fn)}</td>`).join("") +
+        "</tr>").join("") + "</tbody></table>";
+  }
+
+  function matches(text) { return !state.filter || text.toLowerCase().includes(state.filter); }
+
+  function renderFiles() {
+    let rows = DATA.files.filter(f => matches(f.path) || f.functions.some(fn => matches(fn.name)));
+    if (state.flagged) rows = rows.filter(f => f.flagged_functions > 0);
+    rows = sortRows(rows, FILE_COLS, state.sort.files);
+    document.getElementById("count").textContent = `${rows.length} of ${DATA.files.length} files`;
+    if (!rows.length) return '<div class="empty">No files match.</div>';
+    return `<table><thead>${header(FILE_COLS, state.sort.files, "files")}</thead><tbody>` +
+      rows.map(f => {
+        const open = state.open.has(f.path);
+        let fns = f.functions.slice().sort((a, b) => a.score - b.score);
+        if (state.flagged) fns = fns.filter(fn => fn.flagged);
+        const main = `<tr class="file-row" data-path="${esc(f.path)}">` + FILE_COLS.map(([key, , render, cls], i) =>
+          `<td class="${cls}">${i === 0 ? `<span class="caret">${open ? "▾" : "▸"}</span>` : ""}${render(f)}</td>`).join("") + "</tr>";
+        const detail = open ? `<tr class="detail"><td colspan="${FILE_COLS.length}">${fnTable(fns)}</td></tr>` : "";
+        return main + detail;
+      }).join("") + "</tbody></table>";
+  }
+
+  function renderFunctions() {
+    let rows = FUNCS.filter(fn => matches(fn.name) || matches(fn.path));
+    if (state.flagged) rows = rows.filter(fn => fn.flagged);
+    rows = sortRows(rows, FN_COLS, state.sort.functions);
+    document.getElementById("count").textContent = `${rows.length} of ${FUNCS.length} functions`;
+    if (!rows.length) return '<div class="empty">No functions match.</div>';
+    const shown = rows.slice(0, 2000);
+    return `<table><thead>${header(FN_COLS, state.sort.functions, "functions")}</thead><tbody>` +
+      shown.map(fn => `<tr class="${fn.flagged ? "is-flagged" : ""}">` +
+        FN_COLS.map(([, , render, cls]) => `<td class="${cls}">${render(fn)}</td>`).join("") + "</tr>").join("") +
+      "</tbody></table>" +
+      (rows.length > shown.length ? `<div class="empty">Showing the first ${shown.length}; filter to narrow down.</div>` : "");
+  }
+
+  function renderHotspots() {
+    const files = DATA.files.filter(f => matches(f.path) && (!state.flagged || f.flagged_functions));
+    document.getElementById("count").textContent = `${files.length} files · x: churn (commits), y: health score, size: SLOC`;
+    const W = 900, H = 420, P = 44;
+    const maxChurn = Math.max(1, ...files.map(f => f.churn || 0));
+    const maxSloc = Math.max(1, ...files.map(f => f.sloc));
+    const x = c => P + (W - 2 * P) * c / maxChurn;
+    const y = s => H - P - (H - 2 * P) * s / 100;
+    let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Churn versus health">`;
+    [0, 25, 50, 75, 100].forEach(s => {
+      svg += `<line x1="${P}" x2="${W - P}" y1="${y(s)}" y2="${y(s)}" stroke="var(--line)"/>` +
+             `<text x="${P - 8}" y="${y(s) + 4}" text-anchor="end">${s}</text>`;
+    });
+    for (let i = 0; i <= 4; i++) {
+      const c = Math.round(maxChurn * i / 4);
+      svg += `<text x="${x(c)}" y="${H - P + 16}" text-anchor="middle">${c}</text>`;
+    }
+    svg += `<text x="${W / 2}" y="${H - 6}" text-anchor="middle">churn (commits) →</text>`;
+    svg += `<text x="${W - P}" y="${P - 14}" text-anchor="end">top right is fine · bottom right is where to refactor first</text>`;
+    files.forEach(f => {
+      const r = 3 + 12 * Math.sqrt(f.sloc / maxSloc);
+      svg += `<circle cx="${x(f.churn || 0)}" cy="${y(f.score)}" r="${r}" class="bg-${f.grade}" style="fill:var(--${f.grade.toLowerCase()})">` +
+             `<title>${esc(f.path)}\nscore ${f.score} · churn ${f.churn || 0} · ${f.sloc} SLOC</title></circle>`;
+    });
+    return `<div id="hotspot">${svg}</svg></div>`;
+  }
+
+  function render() {
+    document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === state.tab));
+    const view = { files: renderFiles, functions: renderFunctions, hotspots: renderHotspots }[state.tab];
+    document.getElementById("view").innerHTML = view();
+  }
+
+  document.querySelector(".tabs").addEventListener("click", e => {
+    const tab = e.target.closest("button")?.dataset.tab;
+    if (tab) { state.tab = tab; render(); }
+  });
+  document.getElementById("filter").addEventListener("input", e => {
+    state.filter = e.target.value.trim().toLowerCase(); render();
+  });
+  document.getElementById("flagged").addEventListener("change", e => {
+    state.flagged = e.target.checked; render();
+  });
+  document.getElementById("view").addEventListener("click", e => {
+    const th = e.target.closest("th[data-sort]");
+    if (th) {
+      const s = state.sort[th.dataset.table];
+      state.sort[th.dataset.table] = s[0] === th.dataset.sort ? [s[0], -s[1]] : [th.dataset.sort, th.classList.contains("num") ? -1 : 1];
+      render();
+      return;
+    }
+    const row = e.target.closest("tr.file-row");
+    if (row) {
+      const p = row.dataset.path;
+      state.open.has(p) ? state.open.delete(p) : state.open.add(p);
+      render();
+    }
+  });
+  render();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,210 @@
+import textwrap
+
+import pytest
+
+from conftest import FIXTURES, analyze, fn
+from snarl.analyzer import analyze_source, is_generated, skip_reason
+
+# Every fixture holds the same `classify` function: an if/else-if/else chain with a loop and
+# an inner if, a 3-way switch with a default arm, and 4 exits.
+#   CCN       = 1 + if + && + for + inner if + else-if + 2 non-default cases = 8
+#   cognitive = if 1 + && 1 + for 2 + inner if 3 + else-if 1 + else 1 + switch 1 = 10
+FIXTURE_LANGS = [
+    ("sample.py", "py"), ("sample.js", "js"), ("sample.ts", "ts"), ("sample.go", "go"),
+    ("Sample.java", "java"), ("sample.c", "c"), ("sample.cpp", "cpp"), ("Sample.cs", "cs"),
+    ("sample.rs", "rust"), ("sample.rb", "ruby"), ("sample.php", "php"), ("sample.kt", "kotlin"),
+]
+
+
+@pytest.mark.parametrize("filename,lang", FIXTURE_LANGS)
+def test_fixture_metrics(filename, lang):
+    src = (FIXTURES / filename).read_bytes()
+    m = analyze_source(src, filename, lang).metrics
+    names = {f.name.split(".")[-1].lower(): f for f in m.functions}
+    assert set(names) == {"classify", "simple"}
+    c = names["classify"]
+    assert (c.ccn, c.cognitive, c.nesting, c.params, c.exits) == (8, 10, 3, 3, 4)
+    s = names["simple"]
+    assert (s.ccn, s.cognitive, s.nesting, s.params) == (1, 0, 0, 0)
+    assert m.import_count == 1
+
+
+def py(code):
+    return analyze(textwrap.dedent(code))
+
+
+def test_cc_counts_ifs_and_boolean_operators():
+    m = py("""
+        def f(a, b):
+            if a:
+                pass
+            if b and a:
+                pass
+            if b:
+                pass
+        """)
+    assert fn(m, "f").ccn == 5
+
+
+def test_boolean_sequences_for_cognitive():
+    m = py("""
+        def same(a, b, c):
+            return a and b and c
+
+        def mixed(a, b, c):
+            return a and b or c
+        """)
+    assert fn(m, "same").cognitive == 1
+    assert fn(m, "mixed").cognitive == 2
+    assert fn(m, "same").ccn == 3
+
+
+def test_else_if_chain_does_not_nest():
+    m = py("""
+        def f(x):
+            if x == 1:
+                return 1
+            elif x == 2:
+                return 2
+            elif x == 3:
+                return 3
+            else:
+                return 4
+        """)
+    f = fn(m, "f")
+    assert f.nesting == 1
+    assert f.cognitive == 4  # if, elif, elif, else
+    assert f.ccn == 4
+
+
+def test_nesting_increments_cognitive():
+    m = py("""
+        def f(a):
+            for x in a:
+                while x:
+                    if x:
+                        pass
+        """)
+    f = fn(m, "f")
+    assert f.nesting == 3
+    assert f.cognitive == 1 + 2 + 3
+
+
+def test_nested_function_is_separate_and_excluded_from_parent_length():
+    m = py("""
+        def outer(x):
+            def inner(y):
+                if y:
+                    return 1
+                return 2
+            return inner(x)
+        """)
+    outer, inner = fn(m, "outer"), fn(m, "outer.inner")
+    assert inner.ccn == 2 and outer.ccn == 1
+    assert inner.sloc == 4
+    assert outer.sloc == 2
+
+
+def test_recursion_adds_cognitive():
+    m = py("""
+        def fact(n):
+            if n <= 1:
+                return 1
+            return n * fact(n - 1)
+        """)
+    assert fn(m, "fact").cognitive == 2
+
+
+def test_self_and_cls_are_not_parameters():
+    m = py("""
+        class A:
+            def m(self, a, b=1, *args, **kw):
+                pass
+
+            @classmethod
+            def c(cls):
+                pass
+        """)
+    assert fn(m, "A.m").params == 4
+    assert fn(m, "A.c").params == 0
+
+
+def test_lambdas_add_closure_depth_and_nesting():
+    m = analyze(textwrap.dedent("""
+        function f(items) {
+          return items.map(x => items.filter(y => {
+            if (y) { return x; }
+          }));
+        }
+        const named = (a, b) => a + b;
+        """), "js")
+    f = fn(m, "f")
+    assert f.closure_depth == 2
+    assert f.nesting == 3  # the if sits inside two lambdas
+    assert fn(m, "named").params == 2
+
+
+def test_go_methods_get_receiver_prefix():
+    m = analyze("package p\nfunc (s *Server) Run(a, b int) error { return nil }\n", "go")
+    assert fn(m, "Server.Run").params == 2
+
+
+def test_csharp_property_accessor_with_body_counts_auto_property_does_not():
+    m = analyze(textwrap.dedent("""
+        class A {
+            int X { get; set; }
+            int Y { get { if (z) { return 1; } return 2; } }
+        }
+        """), "cs")
+    names = [f.name for f in m.functions]
+    assert names == ["A.Y.get"]
+    assert m.functions[0].ccn == 2
+
+
+def test_file_level_counts():
+    m = py("""
+        import os
+        from x import y
+
+        # TODO: one
+        # FIXME: two
+        def f():
+            return 1  # trailing comment
+        """)
+    assert m.import_count == 2
+    assert m.todo_count == 2
+    assert m.comment_lines == 2
+    assert m.sloc == 4
+
+
+def test_duplication_detected_across_files():
+    from snarl.metrics.duplication import apply_duplication
+
+    block = "\n".join(f"    total = total + values[{i}] * weight + offset" for i in range(8))
+    code = f"def f(values, weight, offset):\n    total = 0\n{block}\n    return total\n"
+    a = analyze_source(code.encode(), "a.py", "py")
+    b = analyze_source(code.replace("def f", "def g").encode(), "b.py", "py")
+    c = analyze_source(b"def h():\n    return 1\n", "c.py", "py")
+    apply_duplication([a, b, c])
+    assert a.metrics.duplication > 50 and b.metrics.duplication > 50
+    assert c.metrics.duplication == 0
+
+
+def test_skip_reasons():
+    assert skip_reason(b"a\0b") == "binary"
+    assert skip_reason(b"x" * 5000) == "minified"
+    assert is_generated(b"// Code generated by protoc. DO NOT EDIT.\npackage x\n")
+    assert not is_generated(b'PATTERN = "do not edit"\n')
+
+
+def test_python_docstrings_count_as_comments():
+    m = py('''
+        def f(x):
+            """Explain f.
+
+            At length.
+            """
+            return x
+        ''')
+    assert fn(m, "f").sloc == 2
+    assert m.comment_lines == 4
