@@ -16,12 +16,56 @@ file still shows up.
 
 ## Install
 
+Install `snarl` as a command with [uv](https://docs.astral.sh/uv/). It gets its own isolated
+environment and works from any directory. Straight from GitHub:
+
 ```bash
-pip install -e .            # or: pip install -e ".[dev]" for pytest and ruff
+uv tool install git+https://github.com/Rikul/snarl
 ```
+
+Or from a clone, editable, so code changes take effect without reinstalling:
+
+```bash
+uv tool install -e .
+```
+
+Both put `snarl` in `~/.local/bin`. If your shell can't find it afterwards, run this once
+and open a new terminal:
+
+```bash
+uv tool update-shell
+```
+
+Upgrade with `uv tool upgrade snarl` and remove with `uv tool uninstall snarl`. Without uv,
+[pipx](https://pipx.pypa.io/) does the same: `pipx install git+https://github.com/Rikul/snarl`,
+or `pipx install -e .` from a clone.
+
+Plain `pip install` into the system Python is refused on Ubuntu and other distributions
+that mark it as externally managed, and inside a virtualenv `snarl` is only on PATH while
+that environment is active.
 
 Requires Python 3.11+. The first time a language is analyzed, `tree-sitter-language-pack`
 downloads that grammar into `~/.cache/tree-sitter-language-pack`. Later runs work offline.
+
+### For development
+
+To run the tests and the linter, use a virtualenv in the clone:
+
+```bash
+uv venv && uv pip install -e ".[dev]"
+```
+
+```bash
+source .venv/bin/activate
+```
+
+Or with plain Python:
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate && pip install -e ".[dev]"
+```
+
+`snarl` is on PATH only while the virtualenv is active.
 
 ## Usage
 
@@ -191,8 +235,13 @@ src/snarl/
 
 ## Development
 
+Set up a virtualenv as in [For development](#for-development), then:
+
 ```bash
 pytest
+```
+
+```bash
 ruff check src tests
 ```
 
