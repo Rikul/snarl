@@ -308,8 +308,8 @@
 
   function matches(text) { return !state.filter || text.toLowerCase().includes(state.filter); }
 
-  // The Files tab as a directory tree. Folders come first, alphabetically; files inside
-  // a folder follow the chosen sort (by name unless a column header was clicked). A chain
+  // The Files tab as a directory tree. Folders come first, then files; both follow the
+  // chosen sort (worst grade first unless a column header was clicked). A chain
   // of folders holding only one subfolder shows as one row (`src/snarl/`).
   function fileTree(files) {
     const root = { name: "", dirs: new Map(), files: [] };
@@ -346,7 +346,7 @@
   // Child folders of `node`, each as [key, display name, folder]: a chain of folders that
   // hold only one subfolder becomes one entry (`src/snarl`). The key is the full path.
   function childDirs(node, prefix) {
-    return [...node.dirs.values()].sort((a, b) => a.name.localeCompare(b.name)).map(d => {
+    return [...node.dirs.values()].map(d => {
       let name = d.name;
       while (!d.files.length && d.dirs.size === 1) {
         d = d.dirs.values().next().value;
@@ -371,16 +371,33 @@
   // While a filter or "flagged only" is on, every folder is open so the matches show.
   const filtering = () => !!state.filter || state.flagged;
 
+  // Sort keys for folder rows, by Files-tab column.
+  const DIR_SORT = {
+    name: r => r.name, score: r => r.score, flagged_functions: r => r.flagged_functions,
+    files: r => r.files, sloc: r => r.sloc, fns: r => r.fns, max_ccn: r => r.max_ccn,
+    churn: r => r.churn,
+  };
+
   function treeRows(node, depth, out, prefix = "") {
     const [key, dir] = state.sort.files;
     const col = FILE_COLS.find(c => c[0] === key) || FILE_COLS[0];
-    for (const [k, name, d] of childDirs(node, prefix)) {
+    const dirs = childDirs(node, prefix).map(([k, name, d]) => {
       const t = d.totals, score = Math.round(10 * t.weighted / t.weight) / 10;
       const open = filtering() || state.openDirs.has(k);
       const parts = name.split("/");  // a merged row stands for each folder in its chain
       const chain = parts.map((_, i) => prefix + parts.slice(0, i + 1).join("/"));
-      out.push({ dir: true, key: k, chain, name, depth, open, score, grade: letter(score), ...t });
-      if (open) treeRows(d, depth + 1, out, k + "/");
+      return [{ dir: true, key: k, chain, name, depth, open, score, grade: letter(score), ...t }, d];
+    });
+    // Folders follow the chosen column too, by their totals; columns a folder has no
+    // value for (Lang, Dup %, Hotspot) sort folders by name.
+    const dirKey = DIR_SORT[key];
+    dirs.sort(([a], [b]) => {
+      const x = dirKey ? dirKey(a) : 0, y = dirKey ? dirKey(b) : 0;
+      return ((x < y ? -1 : x > y ? 1 : 0) * dir) || a.name.localeCompare(b.name);
+    });
+    for (const [row, d] of dirs) {
+      out.push(row);
+      if (row.open) treeRows(d, depth + 1, out, row.key + "/");
     }
     const files = node.files.slice().sort((a, b) => {
       const x = col[4](a), y = col[4](b);
