@@ -21,7 +21,6 @@ class Report:
     repo_grade: str
     git: bool = False
     since: str | None = None
-    diff_ref: str | None = None
     project: str = ""  # what the report is about: repo name, plus the subfolder analyzed
     path: str = ""     # the analyzed path, absolute
     skipped: list[tuple[str, str]] = field(default_factory=list)
@@ -67,7 +66,6 @@ class Report:
             "grades": self.grade_counts(),
             "git": self.git,
             "since": self.since if self.git else None,
-            "diff_ref": self.diff_ref,
             "skipped": [{"path": p, "reason": r} for p, r in self.skipped],
             "generated_at": int(self.generated_at),
         }

@@ -38,8 +38,8 @@ jobs:
           python -m venv /tmp/wheel-test
           /tmp/wheel-test/bin/pip install dist/*.whl
           /tmp/wheel-test/bin/snarl --version
-          /tmp/wheel-test/bin/snarl tests/fixtures --no-git --top 3
-          /tmp/wheel-test/bin/snarl tests/fixtures --no-git --html -o /tmp/report.html
+          /tmp/wheel-test/bin/snarl tests/fixtures --top 3
+          /tmp/wheel-test/bin/snarl tests/fixtures --html -o /tmp/report.html
       - uses: actions/upload-artifact@v7
         with:
           name: dist

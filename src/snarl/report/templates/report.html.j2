@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ summary.project }} code health{% if summary.diff_ref %} (changed vs {{ summary.diff_ref }}){% endif %}</title>
+<title>{{ summary.project }} code health</title>
 <style>
   :root {
     --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e4e4df;
@@ -103,7 +103,7 @@
 </head>
 <body>
 <header>
-  <h1>{{ summary.project }} code health{% if summary.diff_ref %} <span class="muted">· changed vs {{ summary.diff_ref }}</span>{% endif %}</h1>
+  <h1>{{ summary.project }} code health</h1>
   <div class="muted">{{ summary.path }} · generated {{ generated }} by snarl
     {% if summary.git %} · churn since {{ summary.since }}{% endif %}</div>
 </header>

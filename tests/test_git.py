@@ -49,14 +49,6 @@ def test_history_churn_and_authors(repo):
     assert (b.commits, b.authors) == (1, 1)
 
 
-def test_changed_files_vs_ref(repo):
-    run(repo, "checkout", "-q", "-b", "feature")
-    (repo / "b.py").write_text("y = 2\n")
-    (repo / "c.py").write_text("z = 3\n")
-    changed = {p.name for p in git.changed_files(repo, "main")}
-    assert changed == {"b.py", "c.py"}
-
-
 def test_cli_with_relative_path_uses_git(repo, monkeypatch):
     import json
 
@@ -70,21 +62,6 @@ def test_cli_with_relative_path_uses_git(repo, monkeypatch):
     assert data["summary"]["git"] is True
     churn = {f["path"]: f["churn"] for f in data["files"]}
     assert churn == {"a.py": 4, "b.py": 1}
-
-
-def test_cli_diff_only_analyzes_changed_files(repo):
-    import json
-
-    from click.testing import CliRunner
-
-    from snarl.cli import main
-
-    run(repo, "checkout", "-q", "-b", "feature")
-    (repo / "b.py").write_text("def g(x):\n    return x\n")
-    res = CliRunner().invoke(main, [str(repo), "--diff", "main", "--json"])
-    data = json.loads(res.output)
-    assert [f["path"] for f in data["files"]] == ["b.py"]
-    assert data["summary"]["diff_ref"] == "main"
 
 
 def test_project_name_is_repo_name_plus_subfolder(repo):

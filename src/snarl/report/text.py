@@ -82,8 +82,6 @@ def _summary(report: Report) -> str:
         line += f"  ·  {n} god class{'es' if n > 1 else ''}"
     if report.skipped:
         line += f"  ·  {len(report.skipped)} skipped"
-    if report.diff_ref:
-        line += f"  ·  changed vs {report.diff_ref}"
     return line
 
 

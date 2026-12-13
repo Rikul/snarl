@@ -20,26 +20,16 @@ from .scoring import grade, repo_score, score_file
 DEFAULT_HTML_OUTPUT = "snarl-report.html"
 
 
-def build_report(path: Path, *, use_git: bool | None, since: str, diff_ref: str | None,
-                 langs: set[str] | None, excludes: tuple[str, ...]) -> Report:
-    root = gitmod.repo_root(path) if use_git is not False else None
-    if use_git and root is None:
-        raise click.UsageError(f"--git given but {path} is not inside a git repository")
-    if diff_ref and root is None:
-        raise click.UsageError("--diff needs a git repository")
+def build_report(path: Path, *, since: str, langs: set[str] | None,
+                 excludes: tuple[str, ...]) -> Report:
+    """Analyze `path`. Git (file listing, churn, hotspots) is used when it is in a repo."""
+    root = gitmod.repo_root(path)
     git_on = root is not None
 
     git_files = None
     if git_on and path.is_dir():
         git_files = gitmod.list_files(root, path)
     jobs = discover(path, excludes, langs, git_files)
-
-    if diff_ref:
-        try:
-            changed = gitmod.changed_files(root, diff_ref)
-        except gitmod.GitError as e:
-            raise click.UsageError(f"--diff {diff_ref}: {e}") from e
-        jobs = [j for j in jobs if Path(j[0]).resolve() in changed]
 
     results, skipped = analyze_all(jobs)
     apply_duplication(results)
@@ -58,7 +48,7 @@ def build_report(path: Path, *, use_git: bool | None, since: str, diff_ref: str 
 
     score = repo_score(files)
     return Report(root=str(path), files=files, repo_score=score, repo_grade=grade(score),
-                  git=git_on, since=since, diff_ref=diff_ref, skipped=skipped,
+                  git=git_on, since=since, skipped=skipped,
                   project=project_name(path, root), path=str(path.resolve()))
 
 
@@ -82,12 +72,8 @@ def project_name(path: Path, git_root: Path | None) -> str:
                    f"{DEFAULT_HTML_OUTPUT}).")
 @click.option("-o", "--output", type=click.Path(dir_okay=False, path_type=Path),
               help=f"Write to this file (default: stdout; html: {DEFAULT_HTML_OUTPUT}).")
-@click.option("--git/--no-git", "use_git", default=None,
-              help="Use git for file listing, churn and hotspots (default: auto-detect).")
 @click.option("--since", default="6 months", show_default=True,
               help="Churn window, in any form `git log --since` accepts.")
-@click.option("--diff", "diff_ref", metavar="REF",
-              help="Only analyze files changed relative to REF (e.g. main).")
 @click.option("--lang", "lang_csv", metavar="LANGS",
               help="Only these languages, comma separated (e.g. py,ts,go).")
 @click.option("--exclude", "excludes", multiple=True, metavar="GLOB",
@@ -105,8 +91,8 @@ def project_name(path: Path, git_root: Path | None) -> str:
 @click.option("--min-function-score", type=float, metavar="N",
               help="Exit with code 1 if any function scores below N.")
 @click.version_option(__version__, prog_name="snarl")
-def main(path, as_json, as_html, output, use_git, since, diff_ref, lang_csv, excludes, view,
-         sort, top, flagged_only, min_score, min_function_score):
+def main(path, as_json, as_html, output, since, lang_csv, excludes, view, sort, top,
+         flagged_only, min_score, min_function_score):
     """Score code health per file and per function, to show what to refactor first.
 
     Analyzes PATH (default: the current directory).
@@ -119,8 +105,7 @@ def main(path, as_json, as_html, output, use_git, since, diff_ref, lang_csv, exc
     except ValueError as e:
         raise click.BadParameter(str(e), param_hint="--lang") from e
 
-    report = build_report(path, use_git=use_git, since=since, diff_ref=diff_ref,
-                          langs=langs, excludes=excludes)
+    report = build_report(path, since=since, langs=langs, excludes=excludes)
 
     if fmt == "html" and output is None:
         output = Path(DEFAULT_HTML_OUTPUT)

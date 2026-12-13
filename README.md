@@ -84,9 +84,6 @@ snarl --view functions --flagged
 # Rank by hotspot (churn x unhealthiness)
 snarl --sort hotspot --since "3 months"
 
-# Only files changed vs main, e.g. in code review
-snarl --diff main
-
 # Filter languages and paths
 snarl --lang py,ts --exclude "tests/" --exclude "*_generated.go"
 
@@ -99,9 +96,7 @@ snarl --min-score 60 --min-function-score 40
 | `PATH` | Directory or single file to analyze (default `.`) |
 | `--json`, `--html` | Output JSON or an HTML report instead of text |
 | `-o, --output FILE` | Write to a file (html defaults to `snarl-report.html`) |
-| `--git / --no-git` | Use git for file listing, churn and hotspots. Default: on when PATH is inside a repo |
 | `--since` | Churn window, anything `git log --since` accepts (default `6 months`) |
-| `--diff REF` | Only analyze files changed relative to REF, plus untracked files |
 | `--lang` | Comma-separated languages: `py js ts go java c cpp cs rust ruby php kotlin` |
 | `--exclude GLOB` | Extra gitignore-style excludes (repeatable) |
 | `--view all\|files\|functions` | Which sections the text output shows |
@@ -252,7 +247,7 @@ Adding a language means adding a spec and a fixture in `tests/fixtures/`.
 src/snarl/
   cli.py               command line, builds the report
   discovery.py         file walking, excludes, .gitignore
-  git.py               ls-files, churn, authors, changed files
+  git.py               ls-files, churn, authors
   analyzer.py          parsing, skip rules, process pool
   languages/           LanguageSpec and the per-language specs
   metrics/function.py  the single tree walk: per-function metrics and per-line data

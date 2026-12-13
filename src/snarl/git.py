@@ -42,13 +42,6 @@ def list_files(root: Path, path: Path) -> list[Path]:
     return [root / p for p in out.split("\0") if p]
 
 
-def changed_files(root: Path, ref: str) -> set[Path]:
-    """Files changed between `ref` and the working tree, plus untracked files."""
-    diff = _git(root, "diff", "--name-only", "-z", "--diff-filter=ACMR", ref, "--")
-    untracked = _git(root, "ls-files", "-z", "--others", "--exclude-standard")
-    return {(root / p).resolve() for p in (diff + untracked).split("\0") if p}
-
-
 @dataclass
 class FileHistory:
     commits: int = 0
