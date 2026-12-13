@@ -273,6 +273,32 @@ pytest
 ruff check src tests
 ```
 
+## Releasing
+
+Pushing a version tag publishes that version to PyPI and creates a GitHub release
+(`.github/workflows/release.yml`). The workflow runs lint and tests first, checks that the
+tag matches the version in `pyproject.toml`, and builds and tests the wheel. It publishes
+with PyPI trusted publishing, so no API token is stored in GitHub.
+
+One-time setup on [pypi.org](https://pypi.org/manage/account/publishing/): add a pending
+trusted publisher for project `snarl` with owner `Rikul`, repository `snarl`, workflow
+`release.yml` and environment `pypi`. Optionally, add yourself as a required reviewer of the
+`pypi` environment in the repository's Settings → Environments, so each publish waits for
+your approval.
+
+For each release, bump `version` in `pyproject.toml`, commit, then tag and push:
+
+```bash
+git tag v0.2.0
+```
+
+```bash
+git push origin main v0.2.0
+```
+
+Running the workflow by hand from the Actions tab is a dry run: it builds and checks the
+package but does not publish.
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).
