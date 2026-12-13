@@ -4,14 +4,21 @@ from __future__ import annotations
 
 import json
 
-from .common import DEFAULT_TOP, Report, function_hotspot, sorted_files, worst_functions
+from .common import (
+    DEFAULT_TOP,
+    Report,
+    function_hotspot,
+    god_classes,
+    sorted_files,
+    worst_functions,
+)
 
 SCHEMA_VERSION = 1
 
 
 def build(report: Report, sort: str = "score", top: int = DEFAULT_TOP,
           flagged_only: bool = False) -> dict:
-    """All files (with their functions), plus the repo-wide worst-functions ranking."""
+    """All files (with functions and classes), the worst functions, and the god classes."""
     ranked = worst_functions(report, sort, 0, flagged_only)
     worst = []
     for f, fn in ranked[:top] if top else ranked:
@@ -25,6 +32,7 @@ def build(report: Report, sort: str = "score", top: int = DEFAULT_TOP,
         "files": [f.to_dict() for f in sorted_files(report, sort)],
         "worst_functions": worst,
         "worst_functions_total": len(ranked),
+        "god_classes": [{**c.to_dict(), "path": f.path} for f, c in god_classes(report)],
     }
 
 

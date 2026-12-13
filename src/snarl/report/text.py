@@ -7,7 +7,7 @@ import shutil
 import sys
 from dataclasses import dataclass
 
-from .common import DEFAULT_TOP, Report, sorted_files, worst_functions
+from .common import DEFAULT_TOP, Report, god_classes, sorted_files, worst_functions
 
 GRADE_COLORS = {"A": "32", "B": "36", "C": "33", "D": "35", "F": "1;31"}
 GAP = "  "
@@ -76,6 +76,9 @@ def _summary(report: Report) -> str:
     line = (f"Code health {report.repo_grade} {report.repo_score:g}  ·  "
             f"{len(report.files)} files  ·  {report.function_count} functions  ·  "
             f"{report.flagged_count} flagged  ·  grades {grades}")
+    if report.god_class_count:
+        n = report.god_class_count
+        line += f"  ·  {n} god class{'es' if n > 1 else ''}"
     if report.skipped:
         line += f"  ·  {len(report.skipped)} skipped"
     if report.diff_ref:
@@ -120,6 +123,17 @@ def _function_columns(pairs) -> list[Col]:
     ]
 
 
+def _class_columns(pairs) -> list[Col]:
+    classes = [c for _, c in pairs]
+    return [
+        Col("WMC", [str(c.wmc) for c in classes], ">"),
+        Col("METHODS", [str(c.methods) for c in classes], ">"),
+        Col("SLOC", [str(c.sloc) for c in classes], ">"),
+        Col("LOCATION", [f"{f.path}:{c.start_line}" for f, c in pairs], shrink=3, cut_left=True),
+        Col("CLASS", [c.name for c in classes], shrink=2),
+    ]
+
+
 def _dim(s: str, color: bool) -> str:
     return f"\033[2m{s}\033[0m" if color else s
 
@@ -133,7 +147,7 @@ def _cut(rows: list, top: int) -> tuple[list, int]:
 def _more(hidden: int, noun: str, color: bool) -> list[str]:
     if not hidden:
         return []
-    plural = noun if hidden == 1 else noun + "s"
+    plural = noun if hidden == 1 else noun + ("es" if noun.endswith("s") else "s")
     return [_dim(f"… {hidden} more {plural} (use --top 0 to show all)", color)]
 
 
@@ -151,6 +165,13 @@ def render(report: Report, view: str = "all", sort: str = "score", top: int = DE
         out += render_table(_file_columns(report, files), width, color) if files else [
             "  (no files)"]
         out += _more(hidden, "file", color)
+
+        # Only when there are any: an empty god-class section is just noise.
+        gods, hidden = _cut(god_classes(report), top)
+        if gods:
+            out += ["", _bold("God classes (sorted by WMC)", color)]
+            out += render_table(_class_columns(gods), width, color)
+            out += _more(hidden, "god class", color)
 
     if view in ("all", "functions"):
         pairs, hidden = _cut(worst_functions(report, sort, 0, flagged_only), top)

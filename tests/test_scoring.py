@@ -1,8 +1,8 @@
 import textwrap
 
 from conftest import analyze, fn
-from snarl.models import FileMetrics, FunctionMetrics
-from snarl.scoring import grade, penalty, score_file, score_function
+from snarl.models import ClassMetrics, FileMetrics, FunctionMetrics
+from snarl.scoring import grade, penalty, score_class, score_file, score_function
 
 
 def test_penalty_curve():
@@ -71,3 +71,11 @@ def test_file_without_functions_uses_file_level_only():
         Y = 2
         """))
     assert m.functions == [] and m.score == 100
+
+
+def test_god_class_needs_both_complexity_and_size():
+    assert score_class(ClassMetrics("A", 1, 900, sloc=900, methods=10, wmc=60)).god_class
+    assert score_class(ClassMetrics("A", 1, 300, sloc=300, methods=25, wmc=60)).god_class
+    # Big but simple (e.g. many small accessors), or complex but compact: not god classes.
+    assert not score_class(ClassMetrics("A", 1, 900, sloc=900, methods=40, wmc=45)).god_class
+    assert not score_class(ClassMetrics("A", 1, 300, sloc=300, methods=10, wmc=80)).god_class

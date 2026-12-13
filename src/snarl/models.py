@@ -31,6 +31,22 @@ class FunctionMetrics:
 
 
 @dataclass
+class ClassMetrics:
+    name: str
+    start_line: int
+    end_line: int
+    sloc: int = 0
+    methods: int = 0
+    wmc: int = 0  # weighted methods per class: CCN summed over its methods
+    # Filled in by scoring.
+    god_class: bool = False
+    reasons: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
 class FileMetrics:
     path: str
     lang: str
@@ -40,6 +56,7 @@ class FileMetrics:
     todo_count: int = 0
     import_count: int = 0
     functions: list[FunctionMetrics] = field(default_factory=list)
+    classes: list[ClassMetrics] = field(default_factory=list)
     dup_lines: int = 0
     duplication: float = 0.0
     error: str | None = None
@@ -53,6 +70,7 @@ class FileMetrics:
     grade: str = "A"
     reasons: list[str] = field(default_factory=list)
     flagged_functions: int = 0
+    god_classes: int = 0
 
     @property
     def max_ccn(self) -> int:
@@ -69,6 +87,7 @@ class FileMetrics:
         d["comment_ratio"] = round(self.comment_ratio, 3)
         if not include_functions:
             d.pop("functions")
+            d.pop("classes")
         return d
 
 

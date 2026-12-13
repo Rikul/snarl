@@ -322,3 +322,60 @@ def test_python_docstrings_count_as_comments():
         ''')
     assert fn(m, "f").sloc == 2
     assert m.comment_lines == 4
+
+
+def test_class_metrics_group_methods_and_exclude_nested_classes():
+    m = py("""
+        class A:
+            x = 1
+
+            def f(self, a):
+                if a:
+                    pass
+                def helper():
+                    if a:
+                        pass
+
+            class B:
+                def g(self):
+                    pass
+
+            def h(self):
+                pass
+
+        class Data:
+            x: int
+
+        def free():
+            pass
+        """)
+    classes = {c.name: c for c in m.classes}
+    assert set(classes) == {"A", "A.B"}  # Data has no methods
+    a = classes["A"]
+    assert (a.methods, a.wmc) == (2, 5)  # f 2 + helper 2 + h 1
+    assert a.sloc == 10  # 13 code lines, minus B's 3
+
+
+@pytest.mark.parametrize("lang,code,name", [
+    ("go", "package p\ntype T struct{}\nfunc (t *T) A() { if x {} }\nfunc (t T) B() {}\n"
+           "func free() {}\n", "T"),
+    ("rust", "struct S;\nimpl S { fn a(&self) { if x {} } }\nimpl Tr for S { fn b(&self) {} }\n"
+             "mod m { fn free() {} }\n", "S"),
+    ("cpp", "namespace n { class C { void a() { if (x) {} } void b() {} }; void free() {} }",
+     "n.C"),
+])
+def test_classes_across_languages(lang, code, name):
+    m = analyze(code, lang)
+    assert [(c.name, c.methods, c.wmc) for c in m.classes] == [(name, 2, 3)]
+
+
+def test_god_class_is_flagged_on_its_file():
+    methods = "\n".join(
+        f"    def m{i}(self, x):\n        if x:\n            return {i}\n        return 0\n"
+        for i in range(25))
+    m = analyze(f"class Big:\n{methods}\n\nclass Small:\n    def f(self):\n        pass\n")
+    classes = {c.name: c for c in m.classes}
+    assert classes["Big"].wmc == 50 and classes["Big"].god_class
+    assert not classes["Small"].god_class
+    assert m.god_classes == 1
+    assert m.reasons[0] == "god class Big (WMC 50, 25 methods)"

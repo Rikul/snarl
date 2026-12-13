@@ -6,7 +6,7 @@ import time
 from collections import Counter
 from dataclasses import dataclass, field
 
-from ..models import FileMetrics, FunctionMetrics
+from ..models import ClassMetrics, FileMetrics, FunctionMetrics
 from ..scoring import GRADES
 
 SORTS = ("score", "hotspot", "ccn", "loc")
@@ -34,6 +34,14 @@ class Report:
         return sum(f.flagged_functions for f in self.files)
 
     @property
+    def class_count(self) -> int:
+        return sum(len(f.classes) for f in self.files)
+
+    @property
+    def god_class_count(self) -> int:
+        return sum(f.god_classes for f in self.files)
+
+    @property
     def sloc(self) -> int:
         return sum(f.sloc for f in self.files)
 
@@ -49,6 +57,8 @@ class Report:
             "files": len(self.files),
             "functions": self.function_count,
             "flagged_functions": self.flagged_count,
+            "classes": self.class_count,
+            "god_classes": self.god_class_count,
             "sloc": self.sloc,
             "grades": self.grade_counts(),
             "git": self.git,
@@ -90,3 +100,10 @@ def worst_functions(
     }
     pairs.sort(key=keys[sort])
     return pairs[:top] if top else pairs
+
+
+def god_classes(report: Report) -> list[tuple[FileMetrics, ClassMetrics]]:
+    """God classes across all files, most complex (highest WMC) first."""
+    pairs = [(f, c) for f in report.files for c in f.classes if c.god_class]
+    pairs.sort(key=lambda p: (-p[1].wmc, -p[1].sloc, p[0].path, p[1].start_line))
+    return pairs

@@ -93,6 +93,8 @@
     <div class="big">{{ summary.functions }}</div></div>
   <div class="card"><div class="label">Flagged functions</div>
     <div class="big {% if summary.flagged_functions %}g-F{% endif %}">⚠ {{ summary.flagged_functions }}</div></div>
+  <div class="card"><div class="label">God classes</div>
+    <div class="big {% if summary.god_classes %}g-F{% endif %}">{{ summary.god_classes }}</div></div>
   <div class="card"><div class="label">Source lines</div><div class="big">{{ summary.sloc }}</div></div>
   <div class="card">
     <div class="label">File grades</div>
@@ -105,6 +107,7 @@
   <div class="tabs">
     <button data-tab="files" class="active">Files</button>
     <button data-tab="functions">Functions</button>
+    <button data-tab="classes">Classes</button>
     {% if summary.git %}<button data-tab="hotspots">Hotspots</button>{% endif %}
   </div>
 
@@ -125,9 +128,11 @@
   const GIT = !!S.git;
   const FUNCS = [];
   DATA.files.forEach(f => f.functions.forEach(fn => FUNCS.push({...fn, path: f.path, file: f})));
+  const CLASSES = [];
+  DATA.files.forEach(f => f.classes.forEach(c => CLASSES.push({...c, path: f.path})));
 
   const state = { tab: "files", filter: "", flagged: false,
-                  sort: { files: ["score", 1], functions: ["score", 1] }, open: new Set() };
+                  sort: { files: ["score", 1], functions: ["score", 1], classes: ["wmc", -1] }, open: new Set() };
 
   const esc = s => String(s ?? "").replace(/[&<>"']/g,
     c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
@@ -171,6 +176,16 @@
     ["unreachable", "Unreachable", fn => fn.unreachable || "", "num", fn => fn.unreachable],
     ["file_grade", "File", fn => `<span class="g-${fn.file.grade}">${fn.file.grade}</span>`, "", fn => fn.file.score],
     ["reasons", "Why", fn => chips(fn.reasons), "", fn => (fn.reasons || []).join()],
+  ];
+
+  const CLASS_COLS = [
+    ["god_class", "⚠", c => c.god_class ? '<span class="flag">⚠ god class</span>' : "", "num", c => c.god_class ? 1 : 0],
+    ["name", "Class", c => esc(c.name), "path", c => c.name],
+    ["location", "Location", c => esc(`${c.path}:${c.start_line}`), "path", c => c.path + ":" + String(c.start_line).padStart(7, "0")],
+    ["wmc", "WMC", c => c.wmc, "num", c => c.wmc],
+    ["methods", "Methods", c => c.methods, "num", c => c.methods],
+    ["sloc", "SLOC", c => c.sloc, "num", c => c.sloc],
+    ["reasons", "Why", c => chips(c.reasons), "", c => (c.reasons || []).join()],
   ];
 
   function sortRows(rows, cols, [key, dir]) {
@@ -232,6 +247,18 @@
       (rows.length > shown.length ? `<div class="empty">Showing the first ${shown.length}; filter to narrow down.</div>` : "");
   }
 
+  function renderClasses() {
+    let rows = CLASSES.filter(c => matches(c.name) || matches(c.path));
+    if (state.flagged) rows = rows.filter(c => c.god_class);
+    rows = sortRows(rows, CLASS_COLS, state.sort.classes);
+    document.getElementById("count").textContent = `${rows.length} of ${CLASSES.length} classes`;
+    if (!rows.length) return '<div class="empty">No classes match.</div>';
+    return `<table><thead>${header(CLASS_COLS, state.sort.classes, "classes")}</thead><tbody>` +
+      rows.map(c => `<tr class="${c.god_class ? "is-flagged" : ""}">` +
+        CLASS_COLS.map(([, , render, cls]) => `<td class="${cls}">${render(c)}</td>`).join("") + "</tr>").join("") +
+      "</tbody></table>";
+  }
+
   function renderHotspots() {
     const files = DATA.files.filter(f => matches(f.path) && (!state.flagged || f.flagged_functions));
     document.getElementById("count").textContent = `${files.length} files · x: churn (commits), y: health score, size: SLOC`;
@@ -261,7 +288,7 @@
 
   function render() {
     document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === state.tab));
-    const view = { files: renderFiles, functions: renderFunctions, hotspots: renderHotspots }[state.tab];
+    const view = { files: renderFiles, functions: renderFunctions, classes: renderClasses, hotspots: renderHotspots }[state.tab];
     document.getElementById("view").innerHTML = view();
   }
 

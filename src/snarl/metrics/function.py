@@ -10,6 +10,9 @@ Per function it computes:
 - fan_out: distinct functions called, by callee text (`self.save` and `db.save` are two)
 - unreachable: statements that follow a return/throw/raise/break/continue in the same block
 
+Per class (methods grouped by their class; Go methods by receiver type, and separate Rust
+`impl` blocks of one type together) it computes methods, sloc and WMC (summed CCN).
+
 The same walk also collects the per-line data the file-level metrics need (code rows,
 comment rows, tokens per line), so each file is walked only once.
 """
@@ -20,7 +23,7 @@ import re
 from dataclasses import dataclass, field, replace
 
 from ..languages.spec import LanguageSpec
-from ..models import FunctionMetrics
+from ..models import ClassMetrics, FunctionMetrics
 
 NAME_TYPES = frozenset({
     "identifier", "simple_identifier", "type_identifier", "field_identifier",
@@ -52,6 +55,10 @@ SELF_RECEIVERS = frozenset({"self", "this", "Self", "cls", "static", "$this"})
 CONDITION_WRAPPERS = frozenset({
     "parenthesized_expression", "parenthesized_statements", "not_operator", "unary",
     "unary_expression", "unary_op_expression", "prefix_expression", "prefix_unary_expression",
+})
+# Scopes in class_nodes that are not classes: they name things but hold free functions.
+NOT_CLASSES = frozenset({
+    "namespace_definition", "namespace_declaration", "mod_item", "property_declaration",
 })
 # Statement lists: a statement after an exit in one of these can never run.
 STATEMENT_LISTS = BODY_TYPES | frozenset({
@@ -99,7 +106,17 @@ class _Fn:
     recursive: bool = False
     owners: frozenset = frozenset()  # receivers that mean "this object or class"
     callees: set = field(default_factory=set)
+    cls: tuple | None = None  # key of the class this function's code belongs to
     children: list = field(default_factory=list)
+
+
+@dataclass
+class _Class:
+    key: tuple
+    spans: list = field(default_factory=list)   # class nodes (or Go methods) it is made of
+    nested: list = field(default_factory=list)  # class nodes inside it, excluded from sloc
+    methods: int = 0
+    fns: list = field(default_factory=list)     # methods plus functions nested in them
 
 
 @dataclass(slots=True)
@@ -110,6 +127,7 @@ class _Frame:
     lam: int = 0                # depth of anonymous functions inside the current function
     chain: int | None = None    # nesting for else/elif children (set for if and branches)
     else_tokens: bool = False   # watch for bare `else` tokens among the children (ifs only)
+    cls: tuple | None = None    # class whose body this is (directly, not inside a function)
 
 
 @dataclass
@@ -120,6 +138,7 @@ class WalkResult:
     comments: list[str]
     import_count: int
     line_tokens: dict[int, list[bytes]]
+    classes: list[ClassMetrics] = field(default_factory=list)
 
 
 class _Walker:
@@ -131,6 +150,7 @@ class _Walker:
         self.imports = 0
         self.line_tokens: dict[int, list[bytes]] = {}
         self.fns: list[tuple[_Fn, str]] = []  # (fn, qualified name)
+        self.classes: dict[tuple, _Class] = {}
         self.forced_else_if: set[int] = set()
         self.condition_ops: dict[int, int] = {}  # condition root id -> boolean operators
 
@@ -360,10 +380,21 @@ class _Walker:
             f.fn.closure = max(f.fn.closure, f.lam + 1)
             return _Frame(f.nesting + 1, f.fn, f.scope, f.lam + 1)
         if t in spec.class_nodes:
-            return _Frame(f.nesting, f.fn, f.scope + (self.scope_name(node),), f.lam)
+            scope = f.scope + (self.scope_name(node),)
+            cls = f.cls if t in NOT_CLASSES else self.add_class(scope, node, f)
+            return _Frame(f.nesting, f.fn, scope, f.lam, cls=cls)
         if f.fn is None:
-            return _Frame(f.nesting, None, f.scope, f.lam)
-        return self.control_flow(node, f, else_if)
+            return _Frame(f.nesting, None, f.scope, f.lam, cls=f.cls)
+        child = self.control_flow(node, f, else_if)
+        child.cls = f.cls
+        return child
+
+    def add_class(self, key: tuple, node, f: _Frame) -> tuple:
+        outer = f.cls or (f.fn.cls if f.fn is not None else None)
+        if outer is not None:
+            self.classes[outer].nested.append(node)
+        self.classes.setdefault(key, _Class(key)).spans.append(node)
+        return key
 
     def enter_function(self, node, f: _Frame, name: str) -> _Frame:
         scope, owners = f.scope, frozenset()
@@ -374,6 +405,16 @@ class _Walker:
             if var:
                 owners = frozenset({var})
         fn = self.start_function(node, name, f.fn, scope, owners)
+        if f.cls is not None:
+            fn.cls = f.cls
+        elif scope != f.scope:  # a Go method: its receiver type is its class
+            fn.cls = self.add_class(scope, node, f)
+        elif f.fn is not None:
+            fn.cls = f.fn.cls
+        if fn.cls is not None:
+            c = self.classes[fn.cls]
+            c.fns.append(fn)
+            c.methods += f.cls is not None or scope != f.scope
         return _Frame(0, fn, scope + (name,), 0)
 
     def control_flow(self, node, f: _Frame, else_if: bool) -> _Frame:
@@ -510,6 +551,19 @@ def walk(tree, spec: LanguageSpec, total_lines: int) -> WalkResult:
             fan_out=len(fn.callees),
             unreachable=fn.unreachable,
         ))
+    classes = []
+    for c in w.classes.values():
+        if not c.methods:
+            continue  # data-only classes, interfaces, empty impls
+        own = sum(sloc(n) for n in c.spans) - sum(sloc(n) for n in c.nested)
+        classes.append(ClassMetrics(
+            name=".".join(c.key),
+            start_line=min(n.start_point[0] for n in c.spans) + 1,
+            end_line=max(n.end_point[0] for n in c.spans) + 1,
+            sloc=max(own, 0),
+            methods=c.methods,
+            wmc=sum(fn.ccn for fn in c.fns),
+        ))
     return WalkResult(
         functions=functions,
         code_rows=w.code_rows,
@@ -517,4 +571,5 @@ def walk(tree, spec: LanguageSpec, total_lines: int) -> WalkResult:
         comments=w.comments,
         import_count=w.imports,
         line_tokens=w.line_tokens,
+        classes=classes,
     )

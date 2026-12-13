@@ -7,7 +7,7 @@ of penalties (weights add up to 1), so it is always within 0-100.
 
 from __future__ import annotations
 
-from .models import FileMetrics, FunctionMetrics
+from .models import ClassMetrics, FileMetrics, FunctionMetrics
 
 # metric attribute -> (label, ok, bad, weight)
 FUNCTION_RULES: dict[str, tuple[str, float, float, float]] = {
@@ -28,6 +28,12 @@ FUNCTION_RULES: dict[str, tuple[str, float, float, float]] = {
 FUNCTION_DEFECTS: dict[str, str] = {
     "unreachable": "unreachable statements",
 }
+
+# A god class is both complex and big: WMC at least GOD_WMC, and either GOD_METHODS methods
+# or GOD_SLOC lines. Like defects, it flags (here: the file) without changing any score.
+GOD_WMC = 50
+GOD_METHODS = 20
+GOD_SLOC = 500
 
 # File-level rules; `todo_density` is TODOs per 100 SLOC.
 FILE_RULES: dict[str, tuple[str, float, float, float]] = {
@@ -90,9 +96,24 @@ def score_function(fn: FunctionMetrics) -> FunctionMetrics:
     return fn
 
 
+def score_class(cm: ClassMetrics) -> ClassMetrics:
+    big = cm.methods >= GOD_METHODS or cm.sloc >= GOD_SLOC
+    cm.god_class = cm.wmc >= GOD_WMC and big
+    cm.reasons = []
+    if cm.god_class:
+        cm.reasons.append(f"WMC {cm.wmc} (god ≥{GOD_WMC})")
+        if cm.methods >= GOD_METHODS:
+            cm.reasons.append(f"{cm.methods} methods (god ≥{GOD_METHODS})")
+        if cm.sloc >= GOD_SLOC:
+            cm.reasons.append(f"{cm.sloc} lines (god ≥{GOD_SLOC})")
+    return cm
+
+
 def score_file(fm: FileMetrics) -> FileMetrics:
     for fn in fm.functions:
         score_function(fn)
+    for cm in fm.classes:
+        score_class(cm)
     values = {
         "sloc": fm.sloc,
         "duplication": fm.duplication,
@@ -113,10 +134,14 @@ def score_file(fm: FileMetrics) -> FileMetrics:
     else:
         score = file_level
 
+    gods = sorted((c for c in fm.classes if c.god_class), key=lambda c: -c.wmc)
+    reasons[:0] = [f"god class {c.name} (WMC {c.wmc}, {c.methods} methods)" for c in gods]
+
     fm.score = round(score, 1)
     fm.grade = grade(fm.score)
     fm.reasons = reasons[:MAX_REASONS]
     fm.flagged_functions = sum(1 for fn in fm.functions if fn.flagged)
+    fm.god_classes = len(gods)
     if fm.churn is not None:
         fm.hotspot = round(fm.churn * (100.0 - fm.score), 1)
     return fm

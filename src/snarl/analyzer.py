@@ -68,6 +68,7 @@ def analyze_source(src: bytes, rel_path: str, lang: str) -> AnalysisResult:
     total_lines = src.count(b"\n") + 1
     w = walk(tree, spec, total_lines)
     fm = FileMetrics(path=rel_path, lang=spec.name, functions=w.functions,
+                     classes=w.classes,
                      **file_stats(w, spec, src))
     rows, windows = fingerprints(w)
     return AnalysisResult(metrics=fm, sig_rows=rows, windows=windows)

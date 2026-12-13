@@ -122,14 +122,16 @@ skipped and counted in the summary.
 
 - **Text**: a summary line, then the *worst files* (grade, ⚠ flagged-function count, SLOC,
   functions, max CCN, duplication %, and churn and hotspot with git), then the *worst
-  functions across all files* with `path:line`. Grades are colored on a terminal; set
+  functions across all files* with `path:line`, then any *god classes*. Grades are colored on a terminal; set
   `NO_COLOR` to turn that off.
-- **JSON** (`schema_version: 1`): `summary`, every file with its metrics, reasons and
-  functions, and the repo-wide `worst_functions` ranking.
+- **JSON** (`schema_version: 1`): `summary`, every file with its metrics, reasons,
+  functions and classes, the repo-wide `worst_functions` ranking, and `god_classes`.
 - **HTML**: a single self-contained page (no network). It has:
   - summary cards and the grade distribution
   - a **Files** tab: sortable and filterable, with rows that expand to show their functions
   - a **Functions** tab: every function in the repo, with a "flagged only" toggle
+  - a **Classes** tab: every class with its WMC, methods and SLOC; "flagged only" shows the
+    god classes
   - a **Hotspots** tab, with git: churn against health, where bottom right is where to
     refactor first
 
@@ -153,6 +155,11 @@ Per function:
 Named nested functions are scored on their own (`outer.inner`). Anonymous functions are
 counted as part of the enclosing function and add a nesting level. When they are not
 inside any function (e.g. `const f = () => …`), they are scored on their own.
+
+Per class: methods, SLOC (nested classes excluded) and **WMC**, the CCN summed over its
+methods and the functions nested in them. Go methods are grouped by receiver type, and Rust
+`impl` blocks and reopened Ruby classes of one type are merged. Namespaces and Rust `mod`s
+are not classes, and classes without methods (data classes, interfaces) are left out.
 
 Per file: SLOC, function count, comment lines, TODO/FIXME/HACK/XXX count, import count and
 duplication %. Duplication counts lines that belong to a run of 6 or more consecutive
@@ -198,6 +205,11 @@ A function is **flagged (⚠)** when its score is below 60 or any single metric 
 `bad` threshold, whatever its file's score. Each score lists its biggest contributors as
 reasons, e.g. `cognitive 34 (ok ≤15)`. Unreachable code also flags a function and is listed
 first among its reasons, but does not lower its score.
+
+A class is a **god class** when it is both complex and big: WMC ≥ 50, and either 20 or
+more methods or 500 or more SLOC. God classes are listed first among their file's reasons
+and in their own report section, but do not change any score: their methods are already
+scored as functions.
 
 The thresholds and weights are constants at the top of `src/snarl/scoring.py`.
 

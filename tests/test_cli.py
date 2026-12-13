@@ -110,3 +110,25 @@ def test_json_reports_total_functions(tmp_path, fixtures_dir):
     data = json.loads(res.output)
     assert len(data["worst_functions"]) == 3
     assert data["worst_functions_total"] == 25
+
+
+def test_god_classes_in_text_json_and_html(tmp_path):
+    methods = "\n".join(
+        f"    def m{i}(self, x):\n        if x:\n            return {i}\n        return 0\n"
+        for i in range(25))
+    (tmp_path / "big.py").write_text(f"class Big:\n{methods}")
+    root = str(tmp_path)
+    res = CliRunner().invoke(main, [root, "--no-git"])
+    assert "1 god class" in res.output and "God classes (sorted by WMC)" in res.output
+    data = json.loads(CliRunner().invoke(main, [root, "--no-git", "--format", "json"]).output)
+    assert data["summary"]["god_classes"] == 1
+    assert [(c["name"], c["path"], c["wmc"]) for c in data["god_classes"]] == [
+        ("Big", "big.py", 50)]
+    html = tmp_path / "r.html"
+    CliRunner().invoke(main, [root, "--no-git", "--format", "html", "-o", str(html)])
+    assert 'data-tab="classes"' in html.read_text()
+
+
+def test_no_god_class_section_when_there_are_none(tmp_path, fixtures_dir):
+    res = CliRunner().invoke(main, [str(project(tmp_path, fixtures_dir)), "--no-git"])
+    assert "God classes" not in res.output and "god class" not in res.output
