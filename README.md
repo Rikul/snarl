@@ -129,11 +129,14 @@ skipped and counted in the summary.
 - **HTML**: a single self-contained page (no network). It has:
   - summary cards and the grade distribution
   - a **Files** tab: the directory tree, folders first, each with totals for the files inside
-    it (grade from their SLOC-weighted score). Files within a folder are sorted by name, or
-    by the column clicked. Filterable
-  - a **Functions** tab: every function in the repo, with a "flagged only" toggle
+    it (grade from their SLOC-weighted score). Folders start collapsed: click one to open
+    it, or use *Expand all* / *Collapse all*. Click a file to list its functions. Files within
+    a folder are sorted by name, or by the column clicked. A file's function count links to
+    its functions in the Functions tab
+  - a **Functions** tab: every function in the repo, with a "flagged only" toggle. Each
+    location links back to its file in the Files tab
   - a **Classes** tab: every class with its WMC, methods and SLOC; "flagged only" shows the
-    god classes
+    god classes. Locations link to the Files tab too
   - a **Hotspots** tab, with git: churn against health, where bottom right is where to
     refactor first
 

@@ -67,8 +67,21 @@
   /* Names past the column's cap are cut with an ellipsis (hover shows the full path), so a
      deep tree does not squeeze the other columns. */
   table.tree .nm { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  table.tree td.why { min-width: 200px; }
   tr.dir-row td { background: var(--bg); font-weight: 600; }
+  tr.dir-row, tr.file-row.has-fns { cursor: pointer; }
+  tr.is-target td:first-child { box-shadow: inset 3px 0 0 var(--accent); }  /* a link's target */
+  tr.detail td { background: var(--bg); padding: 8px 10px 12px 34px; }
+  /* width 0 + min-width 100%: the functions table never widens the file table; it scrolls. */
+  tr.detail .fns { width: 0; min-width: 100%; overflow-x: auto; }
+  tr.detail table { font-size: 13px; }
+  .caret { display: inline-block; width: 1.1em; color: var(--muted); }
+  a.jump { color: var(--accent); text-decoration: none; }
+  .toolbar button { padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px;
+                    background: var(--panel); color: var(--text); cursor: pointer; font: inherit; }
+  .filechip { display: inline-flex; gap: 6px; align-items: center; padding: 3px 4px 3px 10px;
+              border: 1px solid var(--accent); border-radius: 12px; font-size: 12.5px; }
+  .filechip[hidden] { display: none; }
+  .filechip button { border: 0; padding: 0 6px; background: none; color: var(--muted); }
   tr.is-flagged td { background: color-mix(in srgb, var(--f) 9%, transparent); }
   #hotspot { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
              margin-top: 12px; padding: 8px; }
@@ -130,6 +143,11 @@
   <div class="toolbar">
     <input type="search" id="filter" placeholder="Filter by path or function name">
     <label><input type="checkbox" id="flagged"> Flagged only</label>
+    <span id="tree-buttons" hidden>
+      <button type="button" id="expand-all">Expand all</button>
+      <button type="button" id="collapse-all">Collapse all</button>
+    </span>
+    <span class="filechip" id="file-chip" hidden></span>
     <span class="muted" id="count"></span>
   </div>
 
@@ -148,12 +166,18 @@
   DATA.files.forEach(f => f.classes.forEach(c => CLASSES.push({...c, path: f.path})));
 
   const state = { tab: "files", filter: "", flagged: false,
-                  sort: { files: ["name", 1], functions: ["score", 1], classes: ["wmc", -1] } };
+                  sort: { files: ["name", 1], functions: ["score", 1], classes: ["wmc", -1] },
+                  openDirs: new Set(),   // folder keys (see dirKey); all collapsed at first
+                  openFiles: new Set(),  // file paths whose functions are shown
+                  file: null,            // Functions tab: only this file's functions
+                  target: null };        // Files tab: the file a "show in files" link went to
 
   const esc = s => String(s ?? "").replace(/[&<>"']/g,
     c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
   const grade = (g, s) => `<span class="grade g-${g}">${g} ${Number(s).toFixed(1)}</span>`;
   const chips = rs => (rs || []).map(r => `<span class="chip">${esc(r)}</span>`).join("");
+  const fileLink = (path, line) =>
+    `<a href="#" class="jump" data-goto-file="${esc(path)}" title="Show in the Files tab">${esc(`${path}:${line}`)}</a>`;
 
   // Grade distribution card.
   const total = Math.max(1, S.files);
@@ -171,24 +195,26 @@
   const indent = r => 10 + 18 * r.depth;
   const pad = r => `padding-left:${indent(r)}px`;
   const FILE_COLS = [
-    ["name", "Name", r => `<span class="nm" style="max-width:${Math.max(60, NAME_W - indent(r))}px">${esc(r.name)}${r.dir ? "/" : ""}</span>`, "path", f => f.path],
+    ["name", "Name", r => `<span class="nm" style="max-width:${Math.max(60, NAME_W - indent(r))}px">` +
+      `<span class="caret">${r.dir || r.fns ? (r.open ? "▾" : "▸") : ""}</span>${esc(r.name)}${r.dir ? "/" : ""}</span>`, "path", f => f.path],
     ["score", "Grade", r => grade(r.grade, r.score), "", f => f.score],
     ["flagged_functions", "⚠", r => r.flagged_functions ? `<span class="flag">⚠ ${r.flagged_functions}</span>` : "", "num", f => f.flagged_functions],
     ["files", "Files", r => r.dir ? r.files : "", "num", () => 1],
     ["lang", "Lang", r => r.dir ? "" : esc(r.lang), "", f => f.lang],
     ["sloc", "SLOC", r => r.sloc, "num", f => f.sloc],
-    ["fns", "Fns", r => r.fns, "num", f => f.functions.length],
+    ["fns", "Fns", r => r.dir || !r.fns ? r.fns :
+      `<a href="#" class="jump" data-goto-fns="${esc(r.path)}" title="Show in the Functions tab">${r.fns} →</a>`,
+      "num", f => f.functions.length],
     ["max_ccn", "Max CCN", r => r.max_ccn, "num", f => f.max_ccn],
     ["duplication", "Dup %", r => r.dir ? "" : r.duplication, "num", f => f.duplication],
     ...(GIT ? [["churn", "Churn", r => r.churn ?? 0, "num", f => f.churn ?? 0],
                ["hotspot", "Hotspot", r => r.dir ? "" : r.hotspot ?? 0, "num", f => f.hotspot ?? 0]] : []),
-    ["reasons", "Why", r => r.dir ? "" : chips(r.reasons), "why", f => (f.reasons || []).join()],
   ];
   const FN_COLS = [
     ["score", "Grade", fn => grade(fn.grade, fn.score), "", fn => fn.score],
     ["flagged", "⚠", fn => fn.flagged ? '<span class="flag">⚠</span>' : "", "num", fn => fn.flagged ? 1 : 0],
     ["name", "Function", fn => esc(fn.name), "path", fn => fn.name],
-    ["location", "Location", fn => esc(`${fn.path}:${fn.start_line}`), "path", fn => fn.path + ":" + String(fn.start_line).padStart(7, "0")],
+    ["location", "Location", fn => fileLink(fn.path, fn.start_line), "path", fn => fn.path + ":" + String(fn.start_line).padStart(7, "0")],
     ["ccn", "CCN", fn => fn.ccn, "num", fn => fn.ccn],
     ["cognitive", "Cognitive", fn => fn.cognitive, "num", fn => fn.cognitive],
     ["nesting", "Nesting", fn => fn.nesting, "num", fn => fn.nesting],
@@ -205,7 +231,7 @@
   const CLASS_COLS = [
     ["god_class", "⚠", c => c.god_class ? '<span class="flag">⚠ god class</span>' : "", "num", c => c.god_class ? 1 : 0],
     ["name", "Class", c => esc(c.name), "path", c => c.name],
-    ["location", "Location", c => esc(`${c.path}:${c.start_line}`), "path", c => c.path + ":" + String(c.start_line).padStart(7, "0")],
+    ["location", "Location", c => fileLink(c.path, c.start_line), "path", c => c.path + ":" + String(c.start_line).padStart(7, "0")],
     ["wmc", "WMC", c => c.wmc, "num", c => c.wmc],
     ["methods", "Methods", c => c.methods, "num", c => c.methods],
     ["sloc", "SLOC", c => c.sloc, "num", c => c.sloc],
@@ -265,44 +291,111 @@
     return t;
   }
 
-  function treeRows(node, depth, out) {
-    const [key, dir] = state.sort.files;
-    const col = FILE_COLS.find(c => c[0] === key) || FILE_COLS[0];
-    for (let d of [...node.dirs.values()].sort((a, b) => a.name.localeCompare(b.name))) {
+  // Child folders of `node`, each as [key, display name, folder]: a chain of folders that
+  // hold only one subfolder becomes one entry (`src/snarl`). The key is the full path.
+  function childDirs(node, prefix) {
+    return [...node.dirs.values()].sort((a, b) => a.name.localeCompare(b.name)).map(d => {
       let name = d.name;
-      while (!d.files.length && d.dirs.size === 1) {  // collapse single-folder chains
+      while (!d.files.length && d.dirs.size === 1) {
         d = d.dirs.values().next().value;
         name += "/" + d.name;
       }
+      return [prefix + name, name, d];
+    });
+  }
+
+  function allDirKeys(node, prefix = "", out = []) {
+    for (const [key, , d] of childDirs(node, prefix)) {
+      out.push(key);
+      allDirKeys(d, key + "/", out);
+    }
+    return out;
+  }
+
+  // While a filter or "flagged only" is on, every folder is open so the matches show.
+  const filtering = () => !!state.filter || state.flagged;
+
+  function treeRows(node, depth, out, prefix = "") {
+    const [key, dir] = state.sort.files;
+    const col = FILE_COLS.find(c => c[0] === key) || FILE_COLS[0];
+    for (const [k, name, d] of childDirs(node, prefix)) {
       const t = d.totals, score = Math.round(10 * t.weighted / t.weight) / 10;
-      out.push({ dir: true, name, depth, score, grade: letter(score), ...t });
-      treeRows(d, depth + 1, out);
+      const open = filtering() || state.openDirs.has(k);
+      out.push({ dir: true, key: k, name, depth, open, score, grade: letter(score), ...t });
+      if (open) treeRows(d, depth + 1, out, k + "/");
     }
     const files = node.files.slice().sort((a, b) => {
       const x = col[4](a), y = col[4](b);
       return ((x < y ? -1 : x > y ? 1 : 0) * dir) || a.path.localeCompare(b.path);
     });
     for (const f of files)
-      out.push({ ...f, name: f.path.split("/").pop(), fns: f.functions.length, depth });
+      out.push({ ...f, name: f.path.split("/").pop(), fns: f.functions.length, depth,
+                 open: state.openFiles.has(f.path) });
     return out;
   }
 
-  function renderFiles() {
+  function fnTable(fns) {
+    if (!fns.length) return '<div class="empty">No functions.</div>';
+    const cols = FN_COLS.filter(c => c[0] !== "location" && c[0] !== "file_grade");
+    return `<table><thead><tr>${cols.map(c => `<th class="${c[3]}">${c[1]}</th>`).join("")}</tr></thead><tbody>` +
+      fns.map(fn => `<tr class="${fn.flagged ? "is-flagged" : ""}">` +
+        cols.map(c => `<td class="${c[3]}">${c[0] === "name" ? esc(fn.name) + ` <span class="muted">:${fn.start_line}</span>` : c[2](fn)}</td>`).join("") +
+        "</tr>").join("") + "</tbody></table>";
+  }
+
+  function fileRow(r) {
+    const cls = ["file-row", r.fns ? "has-fns" : "", r.path === state.target ? "is-target" : ""].join(" ");
+    let html = `<tr class="${cls}" data-path="${esc(r.path)}">` + FILE_COLS.map(([key, , render, c]) =>
+      `<td class="${c}"${key === "name" ? ` style="${pad(r)}" title="${esc(r.path)}"` : ""}>${render(r)}</td>`).join("") + "</tr>";
+    if (r.open) {
+      let fns = FUNCS.filter(fn => fn.path === r.path).sort((a, b) => a.score - b.score);
+      if (state.flagged) fns = fns.filter(fn => fn.flagged);
+      html += `<tr class="detail"><td colspan="${FILE_COLS.length}"><div class="fns">${fnTable(fns)}</div></td></tr>`;
+    }
+    return html;
+  }
+
+  function dirRow(r) {
+    return `<tr class="dir-row" data-dir="${esc(r.key)}">` + FILE_COLS.map(([key, , render, c]) =>
+      `<td class="${c}"${key === "name" ? ` style="${pad(r)}" title="${esc(r.key)}/"` : ""}>${render(r)}</td>`).join("") + "</tr>";
+  }
+
+  function visibleFiles() {
     let files = DATA.files.filter(f => matches(f.path) || f.functions.some(fn => matches(fn.name)));
     if (state.flagged) files = files.filter(f => f.flagged_functions > 0);
+    return files;
+  }
+
+  function renderFiles() {
+    const files = visibleFiles();
     document.getElementById("count").textContent = `${files.length} of ${DATA.files.length} files`;
     if (!files.length) return '<div class="empty">No files match.</div>';
     const tree = fileTree(files);
     folderTotals(tree);
-    const rows = treeRows(tree, 0, []);
     return `<table class="tree"><thead>${header(FILE_COLS, state.sort.files, "files")}</thead><tbody>` +
-      rows.map(r => `<tr class="${r.dir ? "dir-row" : ""}">` + FILE_COLS.map(([key, , render, cls]) =>
-        `<td class="${cls}"${key === "name" ? ` style="${pad(r)}" title="${esc(r.path || r.name)}"` : ""}>${render(r)}</td>`).join("") +
-        "</tr>").join("") + "</tbody></table>";
+      treeRows(tree, 0, []).map(r => r.dir ? dirRow(r) : fileRow(r)).join("") + "</tbody></table>";
+  }
+
+  // "Show in files": open the folders down to `path`, expand the file, scroll to it.
+  function revealFile(path) {
+    const f = DATA.files.find(x => x.path === path);
+    if (!f) return;
+    if (!visibleFiles().includes(f)) {  // hidden by the filter: clear it
+      state.filter = ""; state.flagged = false;
+      document.getElementById("filter").value = "";
+      document.getElementById("flagged").checked = false;
+    }
+    for (const k of allDirKeys(fileTree(DATA.files)))
+      if (path.startsWith(k + "/")) state.openDirs.add(k);
+    state.openFiles.add(path);
+    state.target = path;
+    state.tab = "files";
+    render();
+    document.querySelector(`tr.file-row[data-path="${CSS.escape(path)}"]`)?.scrollIntoView({ block: "center" });
   }
 
   function renderFunctions() {
-    let rows = FUNCS.filter(fn => matches(fn.name) || matches(fn.path));
+    let rows = FUNCS.filter(fn => (!state.file || fn.path === state.file) && (matches(fn.name) || matches(fn.path)));
     if (state.flagged) rows = rows.filter(fn => fn.flagged);
     rows = sortRows(rows, FN_COLS, state.sort.functions);
     document.getElementById("count").textContent = `${rows.length} of ${FUNCS.length} functions`;
@@ -471,6 +564,10 @@
     document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === state.tab));
     const view = { files: renderFiles, functions: renderFunctions, classes: renderClasses, hotspots: renderHotspots }[state.tab];
     document.getElementById("view").innerHTML = view();
+    document.getElementById("tree-buttons").hidden = state.tab !== "files";
+    const chip = document.getElementById("file-chip");
+    chip.hidden = !(state.tab === "functions" && state.file);
+    chip.innerHTML = state.file ? `functions in <b>${esc(state.file)}</b><button type="button" id="clear-file" title="Show all functions">✕</button>` : "";
   }
 
   document.querySelector(".tabs").addEventListener("click", e => {
@@ -491,12 +588,37 @@
     if (tip) tip.hidden = true;
     document.querySelectorAll("#hotspot circle.hover").forEach(c => c.classList.remove("hover"));
   });
+  document.getElementById("expand-all").addEventListener("click", () => {
+    allDirKeys(fileTree(visibleFiles())).forEach(k => state.openDirs.add(k)); render();
+  });
+  document.getElementById("collapse-all").addEventListener("click", () => {
+    state.openDirs.clear(); state.openFiles.clear(); render();
+  });
+  document.getElementById("file-chip").addEventListener("click", e => {
+    if (e.target.closest("#clear-file")) { state.file = null; render(); }
+  });
+  const toggle = (set, key) => set.has(key) ? set.delete(key) : set.add(key);
   document.getElementById("view").addEventListener("click", e => {
+    const toFns = e.target.closest("a[data-goto-fns]");
+    if (toFns) {
+      e.preventDefault();
+      state.file = toFns.dataset.gotoFns; state.tab = "functions"; render(); window.scrollTo(0, 0);
+      return;
+    }
+    const toFile = e.target.closest("a[data-goto-file]");
+    if (toFile) { e.preventDefault(); revealFile(toFile.dataset.gotoFile); return; }
     const th = e.target.closest("th[data-sort]");
     if (th) {
       const s = state.sort[th.dataset.table];
       state.sort[th.dataset.table] = s[0] === th.dataset.sort ? [s[0], -s[1]] : [th.dataset.sort, th.classList.contains("num") ? -1 : 1];
       render();
+      return;
+    }
+    const dirRow = e.target.closest("tr.dir-row");
+    if (dirRow && !filtering()) { toggle(state.openDirs, dirRow.dataset.dir); render(); return; }
+    const fileRow = e.target.closest("tr.file-row");
+    if (fileRow && DATA.files.find(f => f.path === fileRow.dataset.path)?.functions.length) {
+      toggle(state.openFiles, fileRow.dataset.path); render();
     }
   });
   render();
