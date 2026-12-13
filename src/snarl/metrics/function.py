@@ -19,6 +19,7 @@ comment rows, tokens per line), so each file is walked only once.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field, replace
 
 from ..languages.spec import LanguageSpec
@@ -29,6 +30,11 @@ from . import syntax as sx
 NOT_CLASSES = frozenset({
     "namespace_definition", "namespace_declaration", "mod_item", "property_declaration",
 })
+# Ruby `class << self`: its methods belong to the enclosing class, named `Foo.a`.
+SAME_CLASS = frozenset({"singleton_class"})
+# C/C++ class heads that may be just a reference: `class Foo;`, `struct stat st;`.
+C_CLASS_HEADS = frozenset({"class_specifier", "struct_specifier"})
+_TEMPLATE_ARGS = re.compile(r"<[^<>]*>")
 
 
 @dataclass
@@ -159,8 +165,18 @@ class _Walker:
             f.fn.closure = max(f.fn.closure, f.lam + 1)
             return _Frame(f.nesting + 1, f.fn, f.scope, f.lam + 1)
         if t in spec.class_nodes:
-            scope = f.scope + (sx.scope_name(node),)
-            cls = f.cls if t in NOT_CLASSES else self.add_class(scope, node, f)
+            if t in SAME_CLASS:
+                return _Frame(f.nesting, f.fn, f.scope, f.lam, cls=f.cls)
+            if t in C_CLASS_HEADS and node.child_by_field_name("body") is None:
+                return _Frame(f.nesting, f.fn, f.scope, f.lam, cls=f.cls)  # not a definition
+            name = sx.scope_name(node)
+            scope = f.scope + (name,)
+            if t in NOT_CLASSES:
+                cls = f.cls
+            else:  # unnamed classes must not merge: give each its own key
+                key = scope if name != "<anonymous>" else f.scope + (
+                    f"<anonymous:{node.start_point[0] + 1}>",)
+                cls = self.add_class(key, node, f)
             return _Frame(f.nesting, f.fn, scope, f.lam, cls=cls)
         if f.fn is None:
             return _Frame(f.nesting, None, f.scope, f.lam, cls=f.cls)
@@ -177,33 +193,38 @@ class _Walker:
         return key
 
     def enter_function(self, node, f: _Frame, name: str) -> _Frame:
-        scope, owners = f.scope, frozenset()
+        scope, owners, owner_class = f.scope, frozenset(), None
         if self.spec.name == "go" and node.type == "method_declaration":
             recv, var = sx.go_receiver(node)
             scope += (recv,) if recv else ()
             owners = frozenset({var}) if var else owners
+            owner_class = scope if recv else None
+        elif self.spec.name == "cpp" and f.cls is None and "::" in name:
+            # `void Big::m1() {...}` outside the class body: a method of Big.
+            qualifier = _TEMPLATE_ARGS.sub("", name).split("::")[:-1]
+            owner_class = f.scope + tuple(qualifier) if all(qualifier) else None
         fn = _Fn(node=node, name=name, short=sx.short_name(name),
                  params=sx.count_params(node, self.spec),
                  owners=sx.SELF_RECEIVERS | owners | frozenset(scope[-1:]))
         self.fns.append((fn, ".".join(scope + (name,))))
         if f.fn is not None:
             f.fn.children.append(fn)
-        self.assign_class(fn, node, f, scope)
+        self.assign_class(fn, node, f, owner_class)
         return _Frame(0, fn, scope + (name,), 0)
 
-    def assign_class(self, fn: _Fn, node, f: _Frame, scope: tuple) -> None:
-        """Attach `fn` to its class: as a method, or (nested in one) for WMC only."""
-        go_method = scope != f.scope  # its receiver type is its class
+    def assign_class(self, fn: _Fn, node, f: _Frame, owner_class: tuple | None) -> None:
+        """Attach `fn` to its class: as a method (in the class body, or defined outside it:
+        a Go receiver, C++ `Big::m1`), or nested in a method, for WMC only."""
         if f.cls is not None:
             fn.cls = f.cls
-        elif go_method:
-            fn.cls = self.add_class(scope, node, f)
+        elif owner_class is not None:
+            fn.cls = self.add_class(owner_class, node, f)
         elif f.fn is not None:
             fn.cls = f.fn.cls
         if fn.cls is not None:
             c = self.classes[fn.cls]
             c.fns.append(fn)
-            c.methods += f.cls is not None or go_method
+            c.methods += f.cls is not None or owner_class is not None
 
     # ---- control flow -----------------------------------------------------------------
     def control_flow(self, node, f: _Frame, else_if: bool) -> _Frame:

@@ -31,8 +31,10 @@ ACCESSOR_TOKENS = frozenset({"get", "set", "init", "add", "remove"})
 _IDENT_RE = re.compile(r"[A-Za-z_$][\w$]*")
 
 # A callee split into receiver and name: `self.foo` -> ("self", "foo"), `foo` -> (None, "foo").
-_CALLEE_RE = re.compile(r"(?:(?P<recv>.+?)(?:\?\.|\.|::|->))?(?P<name>[A-Za-z_$][\w$]*)")
-_ARGS_RE = re.compile(r"\(.*\)")  # call arguments inside a callee: `a(x).b` -> `a().b`
+# `this.#walk` (JS private) and `this.<T>foo` (Java explicit generics) are calls to `walk`/`foo`.
+_CALLEE_RE = re.compile(
+    r"(?:(?P<recv>.+?)(?:\?\.|\.|::|->))?(?:<[^<>]*>)?#?(?P<name>[A-Za-z_$][\w$]*)")
+_CALL_LEAD = re.compile(r"[\w$)\]>]")  # what a call's `(` follows: a name, `)`, `]` or `>`
 # Receivers that refer to the function's own object or class, so `self.foo()` inside
 # `foo` is recursion while `super().foo()` or `other.foo()` is not.
 SELF_RECEIVERS = frozenset({"self", "this", "Self", "cls", "static", "$this"})
@@ -132,10 +134,14 @@ def lambda_name(node) -> str:
 
 
 def scope_name(node) -> str:
+    """A scope's name. Rust `impl<T> Foo<T>` is `Foo`, so all impls of a type match; an
+    unnamed class takes the name it is assigned to (`const A = class {...}` -> `A`)."""
     n = node.child_by_field_name("name") or node.child_by_field_name("type")
+    if n is not None and n.type == "generic_type":
+        n = n.child_by_field_name("type") or n
     if n is not None:
         return text(n)
-    return _first_name(node) or "<anonymous>"
+    return _first_name(node) or lambda_name(node)
 
 
 def go_receiver(node) -> tuple[str | None, str | None]:
@@ -289,8 +295,24 @@ def callee_text(call) -> str | None:
 
 
 def callee_key(callee: str) -> str:
-    """What fan-out counts as one callee: `Path(a).resolve` -> `Path().resolve`."""
-    return _ARGS_RE.sub("()", callee)
+    """What fan-out counts as one callee: each call's arguments collapsed, so
+    `Path(a).resolve` -> `Path().resolve`. Grouping parentheses keep their contents, so
+    `(*fp)` and `(*gp)` stay two callees."""
+    out, i, n = [], 0, len(callee)
+    while i < n:
+        ch = callee[i]
+        if ch == "(" and out and _CALL_LEAD.match(out[-1][-1]):
+            depth = 0
+            while i < n:  # skip to the matching `)`
+                depth += {"(": 1, ")": -1}.get(callee[i], 0)
+                i += 1
+                if depth == 0:
+                    break
+            out.append("()")
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
 
 
 def is_self_call(callee: str, name: str, owners: frozenset) -> bool:

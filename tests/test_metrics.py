@@ -379,3 +379,61 @@ def test_god_class_is_flagged_on_its_file():
     assert not classes["Small"].god_class
     assert m.god_classes == 1
     assert m.reasons[0] == "god class Big (WMC 50, 25 methods)"
+
+
+def test_fan_out_keeps_different_call_chains_and_pointers_apart():
+    m = py("""
+        def f():
+            foo(1).bar(2).baz()
+            foo(3).qux(4).baz()
+        """)
+    # foo, foo().bar, foo().bar().baz, foo().qux, foo().qux().baz
+    assert fn(m, "f").fan_out == 5
+    c = analyze("void f(void) { (*a)(1); (*b)(2); (*a)(3); }", "c")
+    assert c.functions[0].fan_out == 2
+
+
+@pytest.mark.parametrize("lang,code", [
+    ("js", "class K { #walk(n) { if (n) this.#walk(n - 1); } }"),
+    ("java", "class K { <T> void foo(int n) { if (n > 0) this.<T>foo(n - 1); } }"),
+])
+def test_recursion_through_private_and_generic_calls(lang, code):
+    assert analyze(code, lang).functions[0].cognitive == 2
+
+
+def test_anonymous_classes_do_not_merge():
+    m = analyze("const A = class { a() { if (x) {} } b() {} };\n"
+                "const B = class { c() { if (y) {} } };\n"
+                "register(class { d() {} });\n", "js")
+    assert [(c.name, c.methods) for c in m.classes] == [
+        ("A", 2), ("B", 1), ("<anonymous:3>", 1)]
+    assert [f.name for f in m.functions][:3] == ["A.a", "A.b", "B.c"]
+
+
+def test_cpp_forward_declarations_are_not_part_of_the_class():
+    m = analyze("class Foo;\n\n\n"
+                "class Foo {\n  void a() { struct stat st; if (x) {} }\n};\n", "cpp")
+    assert [(c.name, c.start_line, c.sloc) for c in m.classes] == [("Foo", 4, 3)]
+
+
+def test_cpp_methods_defined_outside_the_class_belong_to_it():
+    m = analyze("class Big { void m1(); void m2(); };\n"
+                "void Big::m1() { if (x) {} }\n"
+                "void Big::m2() { if (y) {} }\n"
+                "template <typename T> void Box<T>::put(T v) {}\n"
+                "void free_fn() {}\n", "cpp")
+    assert [(c.name, c.methods, c.wmc) for c in m.classes] == [("Big", 2, 4), ("Box", 1, 1)]
+
+
+def test_ruby_singleton_class_methods_stay_in_their_class():
+    m = analyze("class Foo\n  class << self\n    def a; end\n    def b; end\n  end\n"
+                "  def c; end\nend\n", "ruby")
+    assert [(c.name, c.methods) for c in m.classes] == [("Foo", 3)]
+    assert [f.name for f in m.functions] == ["Foo.a", "Foo.b", "Foo.c"]
+
+
+def test_rust_generic_impls_of_one_type_merge():
+    m = analyze("struct Foo<T>(T);\nimpl<T> Foo<T> { fn a(&self) { if x {} } }\n"
+                "impl Foo<u8> { fn b(&self) {} }\nimpl<U: Clone> Foo<U> { fn c(&self) {} }\n",
+                "rust")
+    assert [(c.name, c.methods, c.wmc) for c in m.classes] == [("Foo", 3, 4)]

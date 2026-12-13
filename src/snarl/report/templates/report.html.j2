@@ -163,7 +163,7 @@
 
   const state = { tab: "files", filter: "", flagged: false,
                   sort: { files: ["score", 1], functions: ["score", 1], classes: ["wmc", -1] },
-                  openDirs: new Set(),   // folder keys (see dirKey); all collapsed at first
+                  openDirs: new Set(),   // full paths of open folders; all collapsed at first
                   openFiles: new Set(),  // file paths whose functions are shown
                   file: null,            // Functions tab: only this file's functions
                   target: null };        // Files tab: the file a "show in files" link went to
@@ -356,10 +356,14 @@
     });
   }
 
-  function allDirKeys(node, prefix = "", out = []) {
-    for (const [key, , d] of childDirs(node, prefix)) {
-      out.push(key);
-      allDirKeys(d, key + "/", out);
+  // Every folder path above these files: `a/b/c.py` gives `a` and `a/b`. Folders are kept
+  // open by their real path, so a row that merges a chain (`src/a`) stays right however
+  // the filter changes the merging.
+  function dirPaths(files) {
+    const out = new Set();
+    for (const f of files) {
+      const parts = f.path.split("/").slice(0, -1);
+      parts.forEach((_, i) => out.add(parts.slice(0, i + 1).join("/")));
     }
     return out;
   }
@@ -373,7 +377,9 @@
     for (const [k, name, d] of childDirs(node, prefix)) {
       const t = d.totals, score = Math.round(10 * t.weighted / t.weight) / 10;
       const open = filtering() || state.openDirs.has(k);
-      out.push({ dir: true, key: k, name, depth, open, score, grade: letter(score), ...t });
+      const parts = name.split("/");  // a merged row stands for each folder in its chain
+      const chain = parts.map((_, i) => prefix + parts.slice(0, i + 1).join("/"));
+      out.push({ dir: true, key: k, chain, name, depth, open, score, grade: letter(score), ...t });
       if (open) treeRows(d, depth + 1, out, k + "/");
     }
     const files = node.files.slice().sort((a, b) => {
@@ -408,7 +414,7 @@
   }
 
   function dirRow(r) {
-    return `<tr class="dir-row" data-dir="${esc(r.key)}">` + FILE_COLS.map(([key, , render, c]) =>
+    return `<tr class="dir-row" data-chain="${esc(JSON.stringify(r.chain))}">` + FILE_COLS.map(([key, , render, c]) =>
       `<td class="${c}"${key === "name" ? ` style="${pad(r)}" title="${esc(r.key)}/"` : ""}>${render(r)}</td>`).join("") + "</tr>";
   }
 
@@ -437,8 +443,7 @@
       document.getElementById("filter").value = "";
       document.getElementById("flagged").checked = false;
     }
-    for (const k of allDirKeys(fileTree(DATA.files)))
-      if (path.startsWith(k + "/")) state.openDirs.add(k);
+    dirPaths([f]).forEach(k => state.openDirs.add(k));
     state.openFiles.add(path);
     state.target = path;
     state.tab = "files";
@@ -649,7 +654,7 @@
     document.querySelectorAll("#hotspot circle.hover").forEach(c => c.classList.remove("hover"));
   });
   document.getElementById("expand-all").addEventListener("click", () => {
-    allDirKeys(fileTree(visibleFiles())).forEach(k => state.openDirs.add(k)); render();
+    dirPaths(visibleFiles()).forEach(k => state.openDirs.add(k)); render();
   });
   document.getElementById("collapse-all").addEventListener("click", () => {
     state.openDirs.clear(); state.openFiles.clear(); render();
@@ -681,7 +686,12 @@
       return;
     }
     const dirRow = e.target.closest("tr.dir-row");
-    if (dirRow && !filtering()) { toggle(state.openDirs, dirRow.dataset.dir); render(); return; }
+    if (dirRow && !filtering()) {
+      const chain = JSON.parse(dirRow.dataset.chain), open = state.openDirs.has(chain.at(-1));
+      chain.forEach(k => open ? state.openDirs.delete(k) : state.openDirs.add(k));
+      render();
+      return;
+    }
     const fileRow = e.target.closest("tr.file-row");
     if (fileRow && DATA.files.find(f => f.path === fileRow.dataset.path)?.functions.length) {
       toggle(state.openFiles, fileRow.dataset.path); render();
