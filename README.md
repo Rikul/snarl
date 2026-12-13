@@ -96,7 +96,7 @@ snarl --min-score 60 --min-function-score 40
 | `PATH` | Directory or single file to analyze (default `.`) |
 | `--json`, `--html` | Output JSON or an HTML report instead of text |
 | `-o, --output FILE` | Write to a file (html defaults to `snarl-report.html`) |
-| `--since` | Churn window, anything `git log --since` accepts (default `6 months`) |
+| `--since` | Churn window, anything `git log --since` accepts (default `1 year`) |
 | `--lang` | Comma-separated languages: `py js ts go java c cpp cs rust ruby php kotlin` |
 | `--exclude GLOB` | Extra gitignore-style excludes (repeatable) |
 | `--view all\|files\|functions` | Which sections the text output shows |

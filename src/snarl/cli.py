@@ -72,7 +72,7 @@ def project_name(path: Path, git_root: Path | None) -> str:
                    f"{DEFAULT_HTML_OUTPUT}).")
 @click.option("-o", "--output", type=click.Path(dir_okay=False, path_type=Path),
               help=f"Write to this file (default: stdout; html: {DEFAULT_HTML_OUTPUT}).")
-@click.option("--since", default="6 months", show_default=True,
+@click.option("--since", default="1 year", show_default=True,
               help="Churn window, in any form `git log --since` accepts.")
 @click.option("--lang", "lang_csv", metavar="LANGS",
               help="Only these languages, comma separated (e.g. py,ts,go).")
