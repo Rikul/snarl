@@ -120,7 +120,11 @@ def score_file(fm: FileMetrics) -> FileMetrics:
         "function_count": len(fm.functions),
         "todo_density": round(100.0 * fm.todo_count / fm.sloc, 2) if fm.sloc else 0.0,
     }
-    file_level, contributions = _apply_rules(values, FILE_RULES)
+    # Without functions a file is data (prompts, constants, fixtures), and repeating text
+    # there is not repeated logic: its duplication is still measured but not penalized.
+    rules = FILE_RULES if fm.functions else {
+        k: v for k, v in FILE_RULES.items() if k != "duplication"}
+    file_level, contributions = _apply_rules(values, rules)
     reasons = [text for _, text in contributions]
 
     if fm.functions:

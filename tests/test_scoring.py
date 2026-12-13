@@ -73,6 +73,15 @@ def test_file_without_functions_uses_file_level_only():
     assert m.functions == [] and m.score == 100
 
 
+def test_duplication_is_not_penalized_without_functions():
+    data = FileMetrics("prompts.py", "py", sloc=40, duplication=80.0)
+    assert score_file(data).score == 100 and data.reasons == []
+    code = FileMetrics("x.py", "py", sloc=40, duplication=80.0,
+                       functions=[FunctionMetrics("f", 1, 40, sloc=40)])
+    assert score_file(code).score < 100
+    assert any(r.startswith("duplication %") for r in code.reasons)
+
+
 def test_god_class_needs_both_complexity_and_size():
     assert score_class(ClassMetrics("A", 1, 900, sloc=900, methods=10, wmc=60)).god_class
     assert score_class(ClassMetrics("A", 1, 300, sloc=300, methods=25, wmc=60)).god_class

@@ -196,8 +196,10 @@ A **file score** is made of three parts:
 - 15%: its worst function's score
 - 15%: the file-level score
 
-A file with no functions uses only the file-level score. The **repo score** is the
-SLOC-weighted average of the file scores.
+A file with no functions uses only the file-level score, without the duplication penalty:
+such files are data (prompts, constants, fixtures), and their duplication % is still
+reported but not scored. The **repo score** is the SLOC-weighted average of the file
+scores.
 
 **Grades**: A ≥ 90, B ≥ 75, C ≥ 60, D ≥ 40, F < 40.
 
