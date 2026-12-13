@@ -55,8 +55,7 @@
   th.sorted::after { content: " ▲"; } th.sorted.desc::after { content: " ▼"; }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   td.num { white-space: nowrap; }  /* keep a ⚠ on the same line as its value */
-  td.path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;
-            word-break: break-all; }
+  td.path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
   .grade { font-weight: 700; display: inline-block; min-width: 4.2em; white-space: nowrap; }
   td:first-child { white-space: nowrap; }
   .flag { color: var(--f); font-weight: 600; white-space: nowrap; }
@@ -175,8 +174,11 @@
   // A red ⚠ in front of a value that costs points; hovering it gives the threshold.
   const warn = tip => `<span class="warn" title="${esc(tip)}">⚠</span> `;
   const scored = (v, rule) => (rule && v > rule[0] ? warn(`ok ≤ ${rule[0]}`) : "") + v;
+  // Names and paths may wrap only between words: after a separator (src/<wbr>app.<wbr>py,
+  // get_<wbr>rows) or before a capital in camelCase (Chat<wbr>Model), never mid-word.
+  const brk = text => esc(text).replace(/([/.:_-])/g, "$1<wbr>").replace(/([a-z0-9])(?=[A-Z])/g, "$1<wbr>");
   const fileLink = (path, line) =>
-    `<a href="#" class="jump" data-goto-file="${esc(path)}" title="Show in the Files tab">${esc(`${path}:${line}`)}</a>`;
+    `<a href="#" class="jump" data-goto-file="${esc(path)}" title="Show in the Files tab">${brk(`${path}:${line}`)}</a>`;
 
   // Grade distribution card.
   const total = Math.max(1, S.files);
@@ -262,7 +264,7 @@
   const FN_COLS = [
     ["score", "Grade", fn => grade(fn.grade, fn.score), "", fn => fn.score],
     ["flagged", "⚠", fn => fn.flagged ? '<span class="flag">⚠</span>' : "", "num", fn => fn.flagged ? 1 : 0],
-    ["name", "Function", fn => esc(fn.name), "path", fn => fn.name],
+    ["name", "Function", fn => brk(fn.name), "path", fn => fn.name],
     ["location", "Location", fn => fileLink(fn.path, fn.start_line), "path", fn => fn.path + ":" + String(fn.start_line).padStart(7, "0")],
     ["ccn", "CCN", fn => scored(fn.ccn, RULES.function.ccn), "num", fn => fn.ccn],
     ["cognitive", "Cognitive", fn => scored(fn.cognitive, RULES.function.cognitive), "num", fn => fn.cognitive],
@@ -281,7 +283,7 @@
     (c.god_class && c[key] >= RULES.god[key] ? warn(`god class at ${label} ≥ ${RULES.god[key]}`) : "") + c[key];
   const CLASS_COLS = [
     ["god_class", "⚠", c => c.god_class ? '<span class="flag">⚠ god class</span>' : "", "num", c => c.god_class ? 1 : 0],
-    ["name", "Class", c => esc(c.name), "path", c => c.name],
+    ["name", "Class", c => brk(c.name), "path", c => c.name],
     ["location", "Location", c => fileLink(c.path, c.start_line), "path", c => c.path + ":" + String(c.start_line).padStart(7, "0")],
     ["wmc", "WMC", c => godPart(c, "wmc", "WMC"), "num", c => c.wmc],
     ["methods", "Methods", c => godPart(c, "methods", "methods"), "num", c => c.methods],
@@ -389,7 +391,7 @@
     const cols = FN_COLS.filter(c => c[0] !== "location" && c[0] !== "file_grade");
     return `<table><thead><tr>${cols.map(c => `<th class="${c[3]}" title="${help("functions", c[0])}">${c[1]}</th>`).join("")}</tr></thead><tbody>` +
       fns.map(fn => `<tr class="${fn.flagged ? "is-flagged" : ""}">` +
-        cols.map(c => `<td class="${c[3]}">${c[0] === "name" ? esc(fn.name) + ` <span class="muted">:${fn.start_line}</span>` : c[2](fn)}</td>`).join("") +
+        cols.map(c => `<td class="${c[3]}">${c[0] === "name" ? brk(fn.name) + ` <span class="muted">:${fn.start_line}</span>` : c[2](fn)}</td>`).join("") +
         "</tr>").join("") + "</tbody></table>";
   }
 
