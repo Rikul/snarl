@@ -28,6 +28,12 @@ def test_monster_function_is_f():
     assert f.reasons[0].startswith("cognitive")
 
 
+def test_unreachable_code_flags_without_lowering_score():
+    f = score_function(FunctionMetrics("f", 1, 10, sloc=10, unreachable=2))
+    assert f.score == 100 and f.flagged
+    assert f.reasons == ["unreachable statements 2"]
+
+
 def test_function_reaching_a_bad_threshold_is_flagged_even_if_score_ok():
     f = score_function(FunctionMetrics("f", 1, 10, sloc=10, params=9))
     assert f.score >= 60

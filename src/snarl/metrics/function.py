@@ -7,6 +7,7 @@ Per function it computes:
 - nesting: deepest level of nested control structures
 - params, exits (return/throw/raise), closure_depth (nested anonymous functions), sloc
 - condition_ops: the most boolean operators in any one condition (`a and b and c` -> 2)
+- unreachable: statements that follow a return/throw/raise/break/continue in the same block
 
 The same walk also collects the per-line data the file-level metrics need (code rows,
 comment rows, tokens per line), so each file is walked only once.
@@ -50,6 +51,22 @@ CONDITION_WRAPPERS = frozenset({
     "parenthesized_expression", "parenthesized_statements", "not_operator", "unary",
     "unary_expression", "unary_op_expression", "prefix_expression", "prefix_unary_expression",
 })
+# Statement lists: a statement after an exit in one of these can never run.
+STATEMENT_LISTS = BODY_TYPES | frozenset({
+    "statement_list", "then", "else", "switch_block_statement_group", "switch_case",
+    "switch_default", "switch_section", "case_statement", "default_statement",
+    "expression_case", "default_case", "type_case", "communication_case", "case_clause",
+})
+# Exits besides the language's return_nodes (Kotlin's jump_expression covers its own).
+JUMP_TYPES = frozenset({
+    "break_statement", "continue_statement", "break", "next", "redo", "retry",
+    "break_expression", "continue_expression",
+})
+# Siblings that can be reached in other ways: goto labels, case labels, Ruby rescue/ensure.
+REACHABLE_SIBLINGS = frozenset({
+    "labeled_statement", "rescue", "ensure", "else", "elsif", "when", "switch_label",
+    "case_switch_label", "case_pattern_switch_label", "default_switch_label",
+})
 # Null-coalescing counts for CCN but does not make a condition compound.
 NON_LOGICAL_OPS = frozenset({"??"})
 
@@ -76,6 +93,7 @@ class _Fn:
     exits: int = 0
     closure: int = 0
     condition_ops: int = 0
+    unreachable: int = 0
     recursive: bool = False
     owners: frozenset = frozenset()  # receivers that mean "this object or class"
     children: list = field(default_factory=list)
@@ -297,7 +315,30 @@ class _Walker:
             else:
                 else_if = else_if or node.id in self.forced_else_if
                 child = self.enter(node, frame, else_if)
+                if child.fn is not None and node.type in STATEMENT_LISTS:
+                    child.fn.unreachable += self.count_unreachable(node)
                 stack.extend(reversed(self.child_items(node, child)))
+
+    def is_exit(self, node) -> bool:
+        if node.type == "expression_statement" and node.named_child_count == 1:
+            node = node.named_children[0]  # Rust `return x;`, C++ `throw e;`
+        return node.type in self.spec.return_nodes or node.type in JUMP_TYPES
+
+    def count_unreachable(self, node) -> int:
+        """Statements in this statement list that follow an exit."""
+        spec, count, exited = self.spec, 0, False
+        for c in node.named_children:
+            t = c.type
+            if t in spec.comment_nodes:
+                continue
+            if t in REACHABLE_SIBLINGS or t in spec.case_nodes:
+                exited = False
+            elif exited:
+                # Declarations are hoisted in JS and harmless elsewhere: skip, don't count.
+                count += t not in spec.function_nodes and t not in spec.class_nodes
+            elif self.is_exit(c):
+                exited = True
+        return count
 
     def is_docstring(self, node) -> bool:
         return (self.spec.docstring_statements and node.type == "expression_statement"
@@ -460,6 +501,7 @@ def walk(tree, spec: LanguageSpec, total_lines: int) -> WalkResult:
             exits=fn.exits,
             closure_depth=fn.closure,
             condition_ops=fn.condition_ops,
+            unreachable=fn.unreachable,
         ))
     return WalkResult(
         functions=functions,

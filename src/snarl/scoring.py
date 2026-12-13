@@ -21,6 +21,12 @@ FUNCTION_RULES: dict[str, tuple[str, float, float, float]] = {
     "condition_ops": ("boolean ops in one condition", 3, 6, 0.05),
 }
 
+# Defects rather than degrees of complexity: any nonzero count flags the function and leads
+# its reasons, but does not change its score. metric attribute -> label
+FUNCTION_DEFECTS: dict[str, str] = {
+    "unreachable": "unreachable statements",
+}
+
 # File-level rules; `todo_density` is TODOs per 100 SLOC.
 FILE_RULES: dict[str, tuple[str, float, float, float]] = {
     "sloc": ("file length", 400, 1500, 0.40),
@@ -75,9 +81,10 @@ def score_function(fn: FunctionMetrics) -> FunctionMetrics:
     score, contributions = _apply_rules(values, FUNCTION_RULES)
     fn.score = round(score, 1)
     fn.grade = grade(fn.score)
-    fn.reasons = [text for _, text in contributions[:MAX_REASONS]]
+    defects = [f"{label} {v}" for k, label in FUNCTION_DEFECTS.items() if (v := getattr(fn, k))]
+    fn.reasons = (defects + [text for _, text in contributions])[:MAX_REASONS]
     at_bad = any(values[k] >= bad for k, (_, _, bad, _) in FUNCTION_RULES.items())
-    fn.flagged = fn.score < FLAG_SCORE or at_bad
+    fn.flagged = fn.score < FLAG_SCORE or at_bad or bool(defects)
     return fn
 
 

@@ -147,6 +147,7 @@ Per function:
 | Exits | `return`, `throw` and `raise` statements |
 | Closure depth | Depth of nested anonymous functions (lambdas, arrow functions, blocks) |
 | Condition ops | Most boolean operators (`&&`, `\|\|`, `and`, `or`) in any one condition: `a and (b or not c)` = 2. Flags compound conditions |
+| Unreachable | Statements after a `return`, `throw`/`raise`, `break` or `continue` in the same block. Statements after a goto label, case label or Ruby `rescue`/`ensure` are reachable, and function declarations (hoisted in JS) are not counted |
 
 Named nested functions are scored on their own (`outer.inner`). Anonymous functions are
 counted as part of the enclosing function and add a nesting level. When they are not
@@ -193,7 +194,8 @@ SLOC-weighted average of the file scores.
 
 A function is **flagged (⚠)** when its score is below 60 or any single metric reaches its
 `bad` threshold, whatever its file's score. Each score lists its biggest contributors as
-reasons, e.g. `cognitive 34 (ok ≤15)`.
+reasons, e.g. `cognitive 34 (ok ≤15)`. Unreachable code also flags a function and is listed
+first among its reasons, but does not lower its score.
 
 The thresholds and weights are constants at the top of `src/snarl/scoring.py`.
 

@@ -156,6 +156,36 @@ def test_condition_ops_counts_the_largest_single_condition():
     assert fn(m, "f").condition_ops == 4
 
 
+def test_unreachable_statements_after_exits():
+    m = py("""
+        def f(xs):
+            for x in xs:
+                continue
+                print(x)
+            return 1
+            print("never")
+            cleanup()
+
+        def ok(x):
+            if x:
+                return 1
+            return 2
+        """)
+    assert fn(m, "f").unreachable == 3
+    assert fn(m, "ok").unreachable == 0
+
+
+@pytest.mark.parametrize("lang,code", [
+    ("java", "class A { int f(int x) { if (x > 0) return 1; else g(); return 2; } }"),
+    ("c", "int f(int x) { switch (x) { case 1: return 1; case 2: g(); } return 0; out: g(); }"),
+    ("js", "function f() { return helper(); function helper() { return 1; } }"),
+    ("ruby", "def f(x)\n  return 1\nrescue\n  g\nend\n"),
+])
+def test_reachable_code_after_exits_is_not_flagged(lang, code):
+    m = analyze(code, lang)
+    assert all(f.unreachable == 0 for f in m.functions)
+
+
 def test_null_coalescing_is_not_a_compound_condition():
     m = analyze("function f(a, b, c) { return a ?? b ?? c ?? 0; }", "js")
     assert m.functions[0].condition_ops == 0
