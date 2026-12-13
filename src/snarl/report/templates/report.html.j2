@@ -71,7 +71,21 @@
   #hotspot { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
              margin-top: 12px; padding: 8px; }
   #hotspot svg text { fill: var(--muted); font-size: 11px; }
-  #hotspot circle { fill-opacity: .7; }
+  #hotspot svg text.label { fill: var(--text); font-size: 12px; }
+  #hotspot .grid { stroke: var(--line); }
+  #hotspot .axis, #hotspot .tick { stroke: var(--muted); }
+  /* 2px ring in the panel color keeps overlapping dots distinguishable. */
+  #hotspot circle { fill-opacity: .85; stroke: var(--panel); stroke-width: 2; }
+  #hotspot circle.hover { fill-opacity: 1; stroke: var(--text); }
+  #hotspot { position: relative; }
+  .hs-head { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center;
+             font-size: 12px; margin-bottom: 6px; }
+  .hs-legend { display: inline-flex; gap: 10px; align-items: center; color: var(--muted); }
+  .hs-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+                 margin-right: 4px; vertical-align: -1px; }
+  .hs-tip { position: absolute; pointer-events: none; background: var(--panel);
+            border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px;
+            font-size: 12px; box-shadow: 0 2px 8px rgb(0 0 0 / .15); white-space: nowrap; }
   .empty { padding: 18px; color: var(--muted); }
 </style>
 </head>
@@ -259,31 +273,144 @@
       "</tbody></table>";
   }
 
+  // Hotspot chart: one dot per file. x = churn on a square-root scale (churn is heavily
+  // skewed, so a linear axis piles most files against the left edge), y = health score,
+  // dot area = SLOC, color = grade.
+  const HS = { W: 900, H: 440, L: 64, R: 24, T: 20, B: 56, RMIN: 4, RMAX: 10 };
+  let hotspotPoints = [];
+
+  // Beeswarm-style dodge: files often share a churn value, or a churn and a score (lots of
+  // small files score exactly 100), so a dot that would overlap one already placed moves to
+  // the nearest free spot. Churn is a whole number, so sideways a dot may go 45% of the way
+  // to where churn ± 1 would be drawn: never closer to another value than its own; vertically up to
+  // DODGE_Y px (1 score point), at four times the cost. Big dots go first and keep their
+  // exact position. A dot with no free spot stays put on top of the others, and the
+  // tooltip then lists every file there.
+  const GAP = 1, DODGE_Y = 4;
+
+  function dodge(points, rmax, x, left, right) {
+    const bounds = p => {
+      const c = p.f.churn || 0, at = x(c);
+      return [c > 0 ? at - 0.45 * (at - x(c - 1)) : left, Math.min(right, at + 0.45 * (x(c + 1) - at))];
+    };
+    const offsets = [];
+    for (let dx = -(right - left); dx <= right - left; dx += 2)
+      for (let dy = -DODGE_Y; dy <= DODGE_Y; dy += 2) offsets.push([dx, dy, Math.abs(dx) + 4 * Math.abs(dy)]);
+    offsets.sort((a, b) => a[2] - b[2]);
+
+    const cell = 2 * rmax + GAP, grid = new Map();
+    const free = (r, cx, cy) => {
+      const gx = Math.floor(cx / cell), gy = Math.floor(cy / cell);
+      for (let i = gx - 1; i <= gx + 1; i++)
+        for (let j = gy - 1; j <= gy + 1; j++)
+          for (const q of grid.get(i * 1e5 + j) || [])
+            if (Math.hypot(q.cx - cx, q.cy - cy) < q.r + r + GAP) return false;
+      return true;
+    };
+    const full = new Set();  // spots (column, score) already found full: skip the search
+    for (const p of points) {
+      const [lo, hi] = bounds(p), spotKey = `${p.cx},${Math.round(p.cy)}`;
+      if (full.has(spotKey)) continue;
+      const limit = Math.max(p.cx - lo, hi - p.cx) + 4 * DODGE_Y;
+      let spot = null;
+      for (const o of offsets) {
+        if (o[2] > limit) break;
+        const cx = p.cx + o[0];
+        if (cx < lo || cx > hi) continue;
+        if (free(p.r, cx, p.cy + o[1])) { spot = o; break; }
+      }
+      if (!spot) { full.add(spotKey); continue; }  // stays put, overlapping
+      p.cx += spot[0]; p.cy += spot[1];
+      const k = Math.floor(p.cx / cell) * 1e5 + Math.floor(p.cy / cell);
+      if (!grid.has(k)) grid.set(k, []);
+      grid.get(k).push(p);
+    }
+  }
+
+  function niceTicks(max, n) {  // whole numbers only: churn counts commits
+    const raw = max / n, mag = 10 ** Math.floor(Math.log10(raw));
+    const step = Math.max(1, [1, 2, 5, 10].map(m => m * mag).find(s => s >= raw));
+    const ticks = [];
+    for (let v = 0; v <= max + 1e-9; v += step) ticks.push(v);
+    return ticks;
+  }
+
   function renderHotspots() {
     const files = DATA.files.filter(f => matches(f.path) && (!state.flagged || f.flagged_functions));
-    document.getElementById("count").textContent = `${files.length} files · x: churn (commits), y: health score, size: SLOC`;
-    const W = 900, H = 420, P = 44;
+    document.getElementById("count").textContent = `${files.length} files`;
+    const { W, H, L, R, T, B } = HS;
+    // Dots shrink as files get more numerous, down to 3px so they stay visible and hoverable.
+    const RMAX = Math.max(5, Math.min(HS.RMAX, HS.RMAX * Math.sqrt(300 / Math.max(files.length, 1))));
+    const RMIN = Math.max(3, Math.min(HS.RMIN, RMAX * 0.4));
     const maxChurn = Math.max(1, ...files.map(f => f.churn || 0));
     const maxSloc = Math.max(1, ...files.map(f => f.sloc));
-    const x = c => P + (W - 2 * P) * c / maxChurn;
-    const y = s => H - P - (H - 2 * P) * s / 100;
-    let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Churn versus health">`;
+    // The data area is inset by the largest radius so no dot spills over an axis or label.
+    const x0 = L + RMAX, x1 = W - R - RMAX, y0 = H - B - RMAX, y1 = T + RMAX;
+    const x = c => x0 + (x1 - x0) * Math.sqrt(c / maxChurn);
+    const y = s => y0 - (y0 - y1) * s / 100;
+    let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img"
+      aria-label="Files by churn and health score: ${files.length} files">`;
     [0, 25, 50, 75, 100].forEach(s => {
-      svg += `<line x1="${P}" x2="${W - P}" y1="${y(s)}" y2="${y(s)}" stroke="var(--line)"/>` +
-             `<text x="${P - 8}" y="${y(s) + 4}" text-anchor="end">${s}</text>`;
+      svg += `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(s)}" y2="${y(s)}"/>` +
+             `<text x="${L - 8}" y="${y(s) + 4}" text-anchor="end">${s}</text>`;
     });
-    for (let i = 0; i <= 4; i++) {
-      const c = Math.round(maxChurn * i / 4);
-      svg += `<text x="${x(c)}" y="${H - P + 16}" text-anchor="middle">${c}</text>`;
-    }
-    svg += `<text x="${W / 2}" y="${H - 6}" text-anchor="middle">churn (commits) →</text>`;
-    svg += `<text x="${W - P}" y="${P - 14}" text-anchor="end">top right is fine · bottom right is where to refactor first</text>`;
-    files.forEach(f => {
-      const r = 3 + 12 * Math.sqrt(f.sloc / maxSloc);
-      svg += `<circle cx="${x(f.churn || 0)}" cy="${y(f.score)}" r="${r}" class="bg-${f.grade}" style="fill:var(--${f.grade.toLowerCase()})">` +
-             `<title>${esc(f.path)}\nscore ${f.score} · churn ${f.churn || 0} · ${f.sloc} SLOC</title></circle>`;
+    const ticks = niceTicks(maxChurn, 6).filter((c, i, all) =>
+      i === 0 || x(c) - x(all[i - 1]) >= 28);  // sqrt squeezes the high end: skip crowded ticks
+    ticks.forEach(c => {
+      svg += `<line class="tick" x1="${x(c)}" x2="${x(c)}" y1="${H - B}" y2="${H - B + 4}"/>` +
+             `<text x="${x(c)}" y="${H - B + 17}" text-anchor="middle">${c}</text>`;
     });
-    return `<div id="hotspot">${svg}</svg></div>`;
+    svg += `<line class="axis" x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}"/>`;
+    svg += `<text class="label" x="${(L + W - R) / 2}" y="${H - 12}" text-anchor="middle">churn: commits in the window (√ scale) →</text>`;
+    svg += `<text class="label" transform="translate(16 ${(T + H - B) / 2}) rotate(-90)" text-anchor="middle">health score →</text>`;
+    // Biggest first, so small files are drawn on top instead of hidden under big ones.
+    hotspotPoints = files.map(f => ({
+      f, cx: x(f.churn || 0), cy: y(f.score),
+      r: RMIN + (RMAX - RMIN) * Math.sqrt(f.sloc / maxSloc),
+    })).sort((a, b) => b.r - a.r);
+    dodge(hotspotPoints, RMAX, x, x0, x1);
+    hotspotPoints.forEach((p, i) => {
+      svg += `<circle data-i="${i}" cx="${p.cx}" cy="${p.cy}" r="${p.r}" style="fill:var(--${p.f.grade.toLowerCase()})"/>`;
+    });
+    const legend = ["A", "B", "C", "D", "F"].map(g =>
+      `<span><i class="bg-${g}"></i>${g}</span>`).join("");
+    return `<div id="hotspot">
+      <div class="hs-head"><span class="hs-legend">Grade ${legend}</span>
+        <span class="muted">dot size: SLOC · crowded dots are nudged aside; hover a stack to list its files · bottom right (unhealthy, often changed) is where to refactor first</span></div>
+      ${svg}</svg><div class="hs-tip" hidden></div></div>`;
+  }
+
+  // Hover the nearest dot within ~24px, so small dots don't need a dead-center hit.
+  function hotspotHover(e) {
+    const box = document.getElementById("hotspot");
+    const svg = box?.querySelector("svg");
+    const tip = box?.querySelector(".hs-tip");
+    if (!svg || !tip) return;
+    const rect = svg.getBoundingClientRect(), k = HS.W / rect.width;
+    const mx = (e.clientX - rect.left) * k, my = (e.clientY - rect.top) * k;
+    let best = -1, bestD = 24 * k;  // nearest dot edge within ~24 screen px
+    hotspotPoints.forEach((p, i) => {
+      const d = Math.hypot(p.cx - mx, p.cy - my) - p.r;
+      if (d < bestD) { bestD = d; best = i; }
+    });
+    svg.querySelectorAll("circle.hover").forEach(c => c.classList.remove("hover"));
+    if (best < 0) { tip.hidden = true; return; }
+    const p = hotspotPoints[best];
+    svg.querySelector(`circle[data-i="${best}"]`).classList.add("hover");
+    // Every file whose dot covers this one's center: a crowded spot lists them all.
+    const here = hotspotPoints.filter(q => Math.hypot(q.cx - p.cx, q.cy - p.cy) < Math.max(q.r, p.r))
+      .map(q => q.f).sort((a, b) => a.score - b.score);
+    const line = f => `${grade(f.grade, f.score)} <b>${esc(f.path)}</b> · churn ${f.churn || 0} · ${f.sloc} SLOC` +
+      (f.flagged_functions ? ` · <span class="flag">⚠ ${f.flagged_functions}</span>` : "");
+    const SHOWN = 8;
+    tip.innerHTML = (here.length > 1 ? `<div class="muted">${here.length} files here</div>` : "") +
+      here.slice(0, SHOWN).map(line).join("<br>") +
+      (here.length > SHOWN ? `<div class="muted">and ${here.length - SHOWN} more</div>` : "");
+    tip.hidden = false;
+    const bx = box.getBoundingClientRect();
+    const left = rect.left - bx.left + p.cx / k, top = rect.top - bx.top + p.cy / k;
+    tip.style.left = `${Math.max(8, Math.min(left + 14, bx.width - tip.offsetWidth - 8))}px`;
+    tip.style.top = `${top - tip.offsetHeight - 10 < 0 ? top + 14 : top - tip.offsetHeight - 10}px`;
   }
 
   function render() {
@@ -301,6 +428,14 @@
   });
   document.getElementById("flagged").addEventListener("change", e => {
     state.flagged = e.target.checked; render();
+  });
+  document.getElementById("view").addEventListener("mousemove", e => {
+    if (state.tab === "hotspots") hotspotHover(e);
+  });
+  document.getElementById("view").addEventListener("mouseleave", () => {
+    const tip = document.querySelector("#hotspot .hs-tip");
+    if (tip) tip.hidden = true;
+    document.querySelectorAll("#hotspot circle.hover").forEach(c => c.classList.remove("hover"));
   });
   document.getElementById("view").addEventListener("click", e => {
     const th = e.target.closest("th[data-sort]");
