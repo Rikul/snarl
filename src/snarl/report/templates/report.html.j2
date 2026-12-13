@@ -54,16 +54,14 @@
        background: var(--panel); }
   th.sorted::after { content: " ▲"; } th.sorted.desc::after { content: " ▼"; }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.num { white-space: nowrap; }  /* keep a ⚠ on the same line as its value */
   td.path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;
             word-break: break-all; }
   .grade { font-weight: 700; display: inline-block; min-width: 4.2em; white-space: nowrap; }
   td:first-child { white-space: nowrap; }
   .flag { color: var(--f); font-weight: 600; white-space: nowrap; }
-  .chip { display: inline-block; padding: 1px 8px; margin: 1px 4px 1px 0; border-radius: 10px;
-          background: var(--bg); border: 1px solid var(--line); font-size: 12px;
-          color: var(--muted); }
-  table.tree td { vertical-align: middle; }  /* mixed fonts and chips: keep a row on one line */
-  .chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }  /* long reasons wrap in their cell */
+  .warn { color: var(--f); cursor: help; }
+  table.tree td { vertical-align: middle; }  /* names are in a smaller monospace font */
   /* Names past the column's cap are cut with an ellipsis (hover shows the full path), so a
      deep tree does not squeeze the other columns. */
   table.tree .nm { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -165,7 +163,7 @@
   DATA.files.forEach(f => f.classes.forEach(c => CLASSES.push({...c, path: f.path})));
 
   const state = { tab: "files", filter: "", flagged: false,
-                  sort: { files: ["score", -1], functions: ["score", 1], classes: ["wmc", -1] },
+                  sort: { files: ["score", 1], functions: ["score", 1], classes: ["wmc", -1] },
                   openDirs: new Set(),   // folder keys (see dirKey); all collapsed at first
                   openFiles: new Set(),  // file paths whose functions are shown
                   file: null,            // Functions tab: only this file's functions
@@ -174,7 +172,9 @@
   const esc = s => String(s ?? "").replace(/[&<>"']/g,
     c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
   const grade = (g, s) => `<span class="grade g-${g}">${g} ${Number(s).toFixed(1)}</span>`;
-  const chips = rs => (rs || []).map(r => `<span class="chip">${esc(r)}</span>`).join("");
+  // A red ⚠ in front of a value that costs points; hovering it gives the threshold.
+  const warn = tip => `<span class="warn" title="${esc(tip)}">⚠</span> `;
+  const scored = (v, rule) => (rule && v > rule[0] ? warn(`ok ≤ ${rule[0]}`) : "") + v;
   const fileLink = (path, line) =>
     `<a href="#" class="jump" data-goto-file="${esc(path)}" title="Show in the Files tab">${esc(`${path}:${line}`)}</a>`;
 
@@ -226,7 +226,6 @@
       fan_out: "Distinct functions called, by name as written: self.save and db.save are two." + fr("fan_out"),
       unreachable: "Statements after a return, throw, break or continue in the same block. Any flags the function but does not lower its score.",
       file_grade: "Grade of the file the function is in.",
-      reasons: "The biggest contributors to the score.",
     },
     classes: {
       god_class: `God class: WMC ≥ ${G.wmc} and either ≥ ${G.methods} methods or ≥ ${G.sloc} SLOC.`,
@@ -235,7 +234,6 @@
       wmc: `Weighted methods per class: CCN summed over its methods and the functions nested in them. God class from ${G.wmc}.`,
       methods: `Methods of the class. Counts toward god class from ${G.methods}.`,
       sloc: `Source lines of the class, excluding nested classes. Counts toward god class from ${G.sloc}.`,
-      reasons: "Why it is a god class.",
     },
   };
   const help = (table, key) => esc(COL_HELP[table]?.[key] || "");
@@ -250,12 +248,14 @@
     ["flagged_functions", "⚠", r => r.flagged_functions ? `<span class="flag">⚠ ${r.flagged_functions}</span>` : "", "num", f => f.flagged_functions],
     ["files", "Files", r => r.dir ? r.files : "", "num", () => 1],
     ["lang", "Lang", r => r.dir ? "" : esc(r.lang), "", f => f.lang],
-    ["sloc", "SLOC", r => r.sloc, "num", f => f.sloc],
+    ["sloc", "SLOC", r => r.dir ? r.sloc : scored(r.sloc, RULES.file.sloc), "num", f => f.sloc],
     ["fns", "Fns", r => r.dir || !r.fns ? r.fns :
+      (r.fns > RULES.file.function_count[0] ? warn(`ok ≤ ${RULES.file.function_count[0]}`) : "") +
       `<a href="#" class="jump" data-goto-fns="${esc(r.path)}" title="Show in the Functions tab">${r.fns} →</a>`,
       "num", f => f.functions.length],
     ["max_ccn", "Max CCN", r => r.max_ccn, "num", f => f.max_ccn],
-    ["duplication", "Dup %", r => r.dir ? "" : r.duplication, "num", f => f.duplication],
+    // Duplication is not scored for files without functions (data files).
+    ["duplication", "Dup %", r => r.dir ? "" : r.fns ? scored(r.duplication, RULES.file.duplication) : r.duplication, "num", f => f.duplication],
     ...(GIT ? [["churn", "Churn", r => r.churn ?? 0, "num", f => f.churn ?? 0],
                ["hotspot", "Hotspot", r => r.dir ? "" : r.hotspot ?? 0, "num", f => f.hotspot ?? 0]] : []),
   ];
@@ -264,27 +264,28 @@
     ["flagged", "⚠", fn => fn.flagged ? '<span class="flag">⚠</span>' : "", "num", fn => fn.flagged ? 1 : 0],
     ["name", "Function", fn => esc(fn.name), "path", fn => fn.name],
     ["location", "Location", fn => fileLink(fn.path, fn.start_line), "path", fn => fn.path + ":" + String(fn.start_line).padStart(7, "0")],
-    ["ccn", "CCN", fn => fn.ccn, "num", fn => fn.ccn],
-    ["cognitive", "Cognitive", fn => fn.cognitive, "num", fn => fn.cognitive],
-    ["nesting", "Nesting", fn => fn.nesting, "num", fn => fn.nesting],
-    ["sloc", "SLOC", fn => fn.sloc, "num", fn => fn.sloc],
-    ["params", "Params", fn => fn.params, "num", fn => fn.params],
-    ["exits", "Exits", fn => fn.exits, "num", fn => fn.exits],
-    ["condition_ops", "Bool ops", fn => fn.condition_ops, "num", fn => fn.condition_ops],
-    ["fan_out", "Fan-out", fn => fn.fan_out, "num", fn => fn.fan_out],
-    ["unreachable", "Unreachable", fn => fn.unreachable || "", "num", fn => fn.unreachable],
+    ["ccn", "CCN", fn => scored(fn.ccn, RULES.function.ccn), "num", fn => fn.ccn],
+    ["cognitive", "Cognitive", fn => scored(fn.cognitive, RULES.function.cognitive), "num", fn => fn.cognitive],
+    ["nesting", "Nesting", fn => scored(fn.nesting, RULES.function.nesting), "num", fn => fn.nesting],
+    ["sloc", "SLOC", fn => scored(fn.sloc, RULES.function.sloc), "num", fn => fn.sloc],
+    ["params", "Params", fn => scored(fn.params, RULES.function.params), "num", fn => fn.params],
+    ["exits", "Exits", fn => scored(fn.exits, RULES.function.exits), "num", fn => fn.exits],
+    ["condition_ops", "Bool ops", fn => scored(fn.condition_ops, RULES.function.condition_ops), "num", fn => fn.condition_ops],
+    ["fan_out", "Fan-out", fn => scored(fn.fan_out, RULES.function.fan_out), "num", fn => fn.fan_out],
+    ["unreachable", "Unreachable", fn => fn.unreachable ? warn("any unreachable code flags the function") + fn.unreachable : "", "num", fn => fn.unreachable],
     ["file_grade", "File", fn => `<span class="g-${fn.file.grade}">${fn.file.grade}</span>`, "", fn => fn.file.score],
-    ["reasons", "Why", fn => chips(fn.reasons), "", fn => (fn.reasons || []).join()],
   ];
 
+  // In a god class, mark the measures that made it one.
+  const godPart = (c, key, label) =>
+    (c.god_class && c[key] >= RULES.god[key] ? warn(`god class at ${label} ≥ ${RULES.god[key]}`) : "") + c[key];
   const CLASS_COLS = [
     ["god_class", "⚠", c => c.god_class ? '<span class="flag">⚠ god class</span>' : "", "num", c => c.god_class ? 1 : 0],
     ["name", "Class", c => esc(c.name), "path", c => c.name],
     ["location", "Location", c => fileLink(c.path, c.start_line), "path", c => c.path + ":" + String(c.start_line).padStart(7, "0")],
-    ["wmc", "WMC", c => c.wmc, "num", c => c.wmc],
-    ["methods", "Methods", c => c.methods, "num", c => c.methods],
-    ["sloc", "SLOC", c => c.sloc, "num", c => c.sloc],
-    ["reasons", "Why", c => chips(c.reasons), "", c => (c.reasons || []).join()],
+    ["wmc", "WMC", c => godPart(c, "wmc", "WMC"), "num", c => c.wmc],
+    ["methods", "Methods", c => godPart(c, "methods", "methods"), "num", c => c.methods],
+    ["sloc", "SLOC", c => godPart(c, "sloc", "SLOC"), "num", c => c.sloc],
   ];
 
   function sortRows(rows, cols, [key, dir]) {

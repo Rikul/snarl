@@ -133,7 +133,7 @@ skipped and counted in the summary.
   - a **Files** tab: the directory tree, folders first, each with totals for the files inside
     it (grade from their SLOC-weighted score). Folders start collapsed: click one to open
     it, or use *Expand all* / *Collapse all*. Click a file to list its functions. Files within
-    a folder are sorted by grade, best first, or by the column clicked. A file's function count links to
+    a folder are sorted by grade, worst first, or by the column clicked. A file's function count links to
     its functions in the Functions tab
   - a **Functions** tab: every function in the repo, with a "flagged only" toggle. Each
     location links back to its file in the Files tab
@@ -212,8 +212,9 @@ scores.
 
 A function is **flagged (⚠)** when its score is below 60 or any single metric reaches its
 `bad` threshold, whatever its file's score. Each score lists its biggest contributors as
-reasons, e.g. `cognitive 34 (ok ≤15)`. Unreachable code also flags a function and is listed
-first among its reasons, but does not lower its score.
+reasons, e.g. `cognitive 34 (ok ≤15)` (text and JSON). In the HTML report, each value that
+costs points has a red ⚠ instead; hovering it shows its threshold. Unreachable code also
+flags a function and is listed first among its reasons, but does not lower its score.
 
 A class is a **god class** when it is both complex and big: WMC ≥ 50, and either 20 or
 more methods or 500 or more SLOC. God classes are listed first among their file's reasons
