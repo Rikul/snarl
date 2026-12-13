@@ -8,7 +8,7 @@ from importlib.resources import files
 
 from jinja2 import Environment, select_autoescape
 
-from ..scoring import GRADES
+from .. import scoring
 from .common import Report
 from .json_out import build
 
@@ -24,6 +24,14 @@ def render(report: Report, **_ignored) -> str:
     return template.render(
         summary=data["summary"],
         payload=payload,
-        grade_cutoffs=[list(g) for g in GRADES],
+        grade_cutoffs=[list(g) for g in scoring.GRADES],
+        # Thresholds for the column tooltips, so they always match the scoring.
+        rules={
+            "function": {k: [ok, bad] for k, (_, ok, bad, _) in scoring.FUNCTION_RULES.items()},
+            "file": {k: [ok, bad] for k, (_, ok, bad, _) in scoring.FILE_RULES.items()},
+            "flag_score": scoring.FLAG_SCORE,
+            "god": {"wmc": scoring.GOD_WMC, "methods": scoring.GOD_METHODS,
+                    "sloc": scoring.GOD_SLOC},
+        },
         generated=datetime.fromtimestamp(report.generated_at).strftime("%Y-%m-%d %H:%M"),
     )

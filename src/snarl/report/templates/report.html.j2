@@ -191,6 +191,56 @@
   // file, or a folder ({dir: true, ...} with totals over the files shown inside it).
   const GRADE_CUTOFFS = {{ grade_cutoffs | tojson }};
   const letter = s => (GRADE_CUTOFFS.find(([cut]) => s >= cut) || [0, "F"])[1];
+  // Column header tooltips. Thresholds come from scoring.py via RULES.
+  const RULES = {{ rules | tojson }};
+  const fr = k => ` Scored: ok ≤ ${RULES.function[k][0]}, worst at ${RULES.function[k][1]}.`;
+  const filer = k => ` Scored: ok ≤ ${RULES.file[k][0]}, worst at ${RULES.file[k][1]}.`;
+  const G = RULES.god;
+  const GRADE_HELP = "Grades: " + GRADE_CUTOFFS.map(([cut, g]) => `${g} ≥ ${cut}`).join(", ") + ", F below.";
+  const FLAG_HELP = `Flagged functions: score below ${RULES.flag_score}, any metric at its worst threshold, or unreachable code.`;
+  const COL_HELP = {
+    files: {
+      name: "File or folder. Click a folder to open or close it; click a file to list its functions.",
+      score: "Health score, 0-100. A file's is 70% its functions' SLOC-weighted average, 15% its worst function and 15% file-level metrics; a folder's is the SLOC-weighted average of its files. " + GRADE_HELP,
+      flagged_functions: FLAG_HELP,
+      files: "Files in the folder, including subfolders.",
+      lang: "Language.",
+      sloc: "Source lines of code: lines with code on them, not blank or comment-only." + filer("sloc"),
+      fns: "Functions in the file. Click the count to see them in the Functions tab.",
+      max_ccn: "Highest cyclomatic complexity (CCN) of any function in the file.",
+      duplication: "Percent of lines in a run of 6+ significant lines that also appears elsewhere (this file or another)." + filer("duplication") + " Not scored for files without functions.",
+      churn: `Commits touching the file in the window (since ${S.since || "-"}). A folder's is the sum of its files'.`,
+      hotspot: "churn × (100 − score): high when an unhealthy file changes often. Refactor these first.",
+    },
+    functions: {
+      score: "Health score, 0-100: 100 minus the weighted penalties of its metrics. " + GRADE_HELP,
+      flagged: FLAG_HELP,
+      name: "Function name, qualified by its class or enclosing function (Class.method, outer.inner).",
+      location: "File and starting line. Click to show the file in the Files tab.",
+      ccn: "Cyclomatic complexity: 1 + each if / else if / loop / catch / ternary, each && || and or ??, and each non-default case. Counts the independent paths through the function." + fr("ccn"),
+      cognitive: "Cognitive complexity (SonarSource style): how hard the flow is to follow. +1 per control structure plus its nesting depth, +1 per run of like boolean operators, +1 for recursion." + fr("cognitive"),
+      nesting: "Deepest level of nested control structures; an else-if chain does not deepen it." + fr("nesting"),
+      sloc: "Source lines in the function, excluding nested named functions." + fr("sloc"),
+      params: "Parameters (self, cls and Rust self excluded)." + fr("params"),
+      exits: "return, throw and raise statements." + fr("exits"),
+      condition_ops: "Most boolean operators in any one condition: a and (b or not c) is 2. Flags compound conditions." + fr("condition_ops"),
+      fan_out: "Distinct functions called, by name as written: self.save and db.save are two." + fr("fan_out"),
+      unreachable: "Statements after a return, throw, break or continue in the same block. Any flags the function but does not lower its score.",
+      file_grade: "Grade of the file the function is in.",
+      reasons: "The biggest contributors to the score.",
+    },
+    classes: {
+      god_class: `God class: WMC ≥ ${G.wmc} and either ≥ ${G.methods} methods or ≥ ${G.sloc} SLOC.`,
+      name: "Class name, qualified by its enclosing scope.",
+      location: "File and starting line. Click to show the file in the Files tab.",
+      wmc: `Weighted methods per class: CCN summed over its methods and the functions nested in them. God class from ${G.wmc}.`,
+      methods: `Methods of the class. Counts toward god class from ${G.methods}.`,
+      sloc: `Source lines of the class, excluding nested classes. Counts toward god class from ${G.sloc}.`,
+      reasons: "Why it is a god class.",
+    },
+  };
+  const help = (table, key) => esc(COL_HELP[table]?.[key] || "");
+
   const NAME_W = 300;  // px, Name column including indentation
   const indent = r => 10 + 18 * r.depth;
   const pad = r => `padding-left:${indent(r)}px`;
@@ -250,7 +300,7 @@
     return "<tr>" + cols.map(([key, label, , cls]) => {
       const on = sortState[0] === key;
       return `<th class="${cls} ${on ? "sorted" : ""} ${on && sortState[1] < 0 ? "desc" : ""}"
-                  data-sort="${key}" data-table="${tab}">${label}</th>`;
+                  data-sort="${key}" data-table="${tab}" title="${help(tab, key)}">${label}</th>`;
     }).join("") + "</tr>";
   }
 
@@ -337,7 +387,7 @@
   function fnTable(fns) {
     if (!fns.length) return '<div class="empty">No functions.</div>';
     const cols = FN_COLS.filter(c => c[0] !== "location" && c[0] !== "file_grade");
-    return `<table><thead><tr>${cols.map(c => `<th class="${c[3]}">${c[1]}</th>`).join("")}</tr></thead><tbody>` +
+    return `<table><thead><tr>${cols.map(c => `<th class="${c[3]}" title="${help("functions", c[0])}">${c[1]}</th>`).join("")}</tr></thead><tbody>` +
       fns.map(fn => `<tr class="${fn.flagged ? "is-flagged" : ""}">` +
         cols.map(c => `<td class="${c[3]}">${c[0] === "name" ? esc(fn.name) + ` <span class="muted">:${fn.start_line}</span>` : c[2](fn)}</td>`).join("") +
         "</tr>").join("") + "</tbody></table>";
@@ -528,32 +578,40 @@
   }
 
   // Hover the nearest dot within ~24px, so small dots don't need a dead-center hit.
+  // The dot under the pointer: the nearest dot edge within ~24 screen px, or -1.
+  function nearestHotspot(e, svg) {
+    const rect = svg.getBoundingClientRect(), k = HS.W / rect.width;
+    const mx = (e.clientX - rect.left) * k, my = (e.clientY - rect.top) * k;
+    let best = -1, bestD = 24 * k;
+    hotspotPoints.forEach((p, i) => {
+      const d = Math.hypot(p.cx - mx, p.cy - my) - p.r;
+      if (d < bestD) { bestD = d; best = i; }
+    });
+    return { best, rect, k };
+  }
+
   function hotspotHover(e) {
     const box = document.getElementById("hotspot");
     const svg = box?.querySelector("svg");
     const tip = box?.querySelector(".hs-tip");
     if (!svg || !tip) return;
-    const rect = svg.getBoundingClientRect(), k = HS.W / rect.width;
-    const mx = (e.clientX - rect.left) * k, my = (e.clientY - rect.top) * k;
-    let best = -1, bestD = 24 * k;  // nearest dot edge within ~24 screen px
-    hotspotPoints.forEach((p, i) => {
-      const d = Math.hypot(p.cx - mx, p.cy - my) - p.r;
-      if (d < bestD) { bestD = d; best = i; }
-    });
+    const { best, rect, k } = nearestHotspot(e, svg);
     svg.querySelectorAll("circle.hover").forEach(c => c.classList.remove("hover"));
-    if (best < 0) { tip.hidden = true; return; }
+    if (best < 0) { tip.hidden = true; svg.style.cursor = ""; return; }
     const p = hotspotPoints[best];
     svg.querySelector(`circle[data-i="${best}"]`).classList.add("hover");
     // Every file whose dot covers this one's center: a crowded spot lists them all.
-    const here = hotspotPoints.filter(q => Math.hypot(q.cx - p.cx, q.cy - p.cy) < Math.max(q.r, p.r))
-      .map(q => q.f).sort((a, b) => a.score - b.score);
+    const here = [p.f, ...hotspotPoints.filter(q => q !== p && Math.hypot(q.cx - p.cx, q.cy - p.cy) < Math.max(q.r, p.r))
+      .map(q => q.f).sort((a, b) => a.score - b.score)];
     const line = f => `${grade(f.grade, f.score)} <b>${esc(f.path)}</b> · churn ${f.churn || 0} · ${f.sloc} SLOC` +
       (f.flagged_functions ? ` · <span class="flag">⚠ ${f.flagged_functions}</span>` : "");
     const SHOWN = 8;
     tip.innerHTML = (here.length > 1 ? `<div class="muted">${here.length} files here</div>` : "") +
       here.slice(0, SHOWN).map(line).join("<br>") +
-      (here.length > SHOWN ? `<div class="muted">and ${here.length - SHOWN} more</div>` : "");
+      (here.length > SHOWN ? `<div class="muted">and ${here.length - SHOWN} more</div>` : "") +
+      `<div class="muted">click to open ${esc(p.f.path.split("/").pop())} in Files</div>`;
     tip.hidden = false;
+    svg.style.cursor = "pointer";
     const bx = box.getBoundingClientRect();
     const left = rect.left - bx.left + p.cx / k, top = rect.top - bx.top + p.cy / k;
     tip.style.left = `${Math.max(8, Math.min(left + 14, bx.width - tip.offsetWidth - 8))}px`;
@@ -607,6 +665,12 @@
     }
     const toFile = e.target.closest("a[data-goto-file]");
     if (toFile) { e.preventDefault(); revealFile(toFile.dataset.gotoFile); return; }
+    const svg = state.tab === "hotspots" && e.target.closest("#hotspot svg");
+    if (svg) {
+      const { best } = nearestHotspot(e, svg);
+      if (best >= 0) revealFile(hotspotPoints[best].f.path);
+      return;
+    }
     const th = e.target.closest("th[data-sort]");
     if (th) {
       const s = state.sort[th.dataset.table];
