@@ -115,6 +115,52 @@ def test_recursion_adds_cognitive():
     assert fn(m, "fact").cognitive == 2
 
 
+def test_same_name_on_another_receiver_is_not_recursion():
+    m = py("""
+        class A(B):
+            def __init__(self, x):
+                super().__init__(x)
+
+            def save(self):
+                self.repo.save(self)
+
+            def walk(self, n):
+                if n:
+                    self.walk(n - 1)
+        """)
+    assert fn(m, "A.__init__").cognitive == 0
+    assert fn(m, "A.save").cognitive == 0
+    assert fn(m, "A.walk").cognitive == 2
+
+
+@pytest.mark.parametrize("lang,code,cognitive", [
+    ("java", "class A { void f(int n) { if (n > 0) this.f(n - 1); } }", 2),
+    ("java", "class A extends B { void f() { super.f(); } }", 0),
+    ("go", "package p\nfunc (t *T) Walk(n int) { if n > 0 { t.Walk(n - 1) } }", 2),
+    ("go", "package p\nfunc (t *T) Walk() { t.child.Walk() }", 0),
+])
+def test_recursion_through_own_receiver(lang, code, cognitive):
+    m = analyze(code, lang)
+    assert m.functions[0].cognitive == cognitive
+
+
+def test_condition_ops_counts_the_largest_single_condition():
+    m = py("""
+        def f(a, b, c, d, e):
+            if a and b:
+                pass
+            if a and (b or not c) and d and e:
+                pass
+            return g(a and b, c or d)
+        """)
+    assert fn(m, "f").condition_ops == 4
+
+
+def test_null_coalescing_is_not_a_compound_condition():
+    m = analyze("function f(a, b, c) { return a ?? b ?? c ?? 0; }", "js")
+    assert m.functions[0].condition_ops == 0
+
+
 def test_self_and_cls_are_not_parameters():
     m = py("""
         class A:

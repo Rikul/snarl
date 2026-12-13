@@ -6,6 +6,7 @@ Per function it computes:
   level for nesting structures; +1 per sequence of like boolean operators; +1 for recursion)
 - nesting: deepest level of nested control structures
 - params, exits (return/throw/raise), closure_depth (nested anonymous functions), sloc
+- condition_ops: the most boolean operators in any one condition (`a and b and c` -> 2)
 
 The same walk also collects the per-line data the file-level metrics need (code rows,
 comment rows, tokens per line), so each file is walked only once.
@@ -38,6 +39,19 @@ BODY_TYPES = frozenset({
 PARAM_SEPARATORS = frozenset({"keyword_separator", "positional_separator"})
 ACCESSOR_TOKENS = frozenset({"get", "set", "init", "add", "remove"})
 _IDENT_RE = re.compile(r"[A-Za-z_$][\w$]*")
+# A callee split into receiver and name: `self.foo` -> ("self", "foo"), `foo` -> (None, "foo").
+_CALLEE_RE = re.compile(r"(?:(?P<recv>.+?)(?:\?\.|\.|::|->))?(?P<name>[A-Za-z_$][\w$]*)")
+# Receivers that refer to the function's own object or class, so `self.foo()` inside
+# `foo` is recursion while `super().foo()` or `other.foo()` is not.
+SELF_RECEIVERS = frozenset({"self", "this", "Self", "cls", "static", "$this"})
+# Nodes that wrap a boolean expression without ending it: `not (a and b) and c` is one
+# condition with two operators.
+CONDITION_WRAPPERS = frozenset({
+    "parenthesized_expression", "parenthesized_statements", "not_operator", "unary",
+    "unary_expression", "unary_op_expression", "prefix_expression", "prefix_unary_expression",
+})
+# Null-coalescing counts for CCN but does not make a condition compound.
+NON_LOGICAL_OPS = frozenset({"??"})
 
 
 def _text(node) -> str:
@@ -61,7 +75,9 @@ class _Fn:
     depth: int = 0
     exits: int = 0
     closure: int = 0
+    condition_ops: int = 0
     recursive: bool = False
+    owners: frozenset = frozenset()  # receivers that mean "this object or class"
     children: list = field(default_factory=list)
 
 
@@ -95,6 +111,7 @@ class _Walker:
         self.line_tokens: dict[int, list[bytes]] = {}
         self.fns: list[tuple[_Fn, str]] = []  # (fn, qualified name)
         self.forced_else_if: set[int] = set()
+        self.condition_ops: dict[int, int] = {}  # condition root id -> boolean operators
 
     # ---- naming helpers -------------------------------------------------------------
     def fn_name(self, node) -> str | None:
@@ -139,17 +156,20 @@ class _Walker:
                 return _text(c)
         return "<anonymous>"
 
-    def go_receiver(self, node) -> str | None:
+    def go_receiver(self, node) -> tuple[str | None, str | None]:
+        """(type, variable) of a Go method receiver: `func (s *Tree) f()` -> (Tree, s)."""
         recv = node.child_by_field_name("receiver")
         if recv is None:
-            return None
+            return None, None
+        decl = next((c for c in recv.named_children if c.type == "parameter_declaration"), None)
+        var = decl.child_by_field_name("name") if decl is not None else None
         stack = [recv]
         while stack:
             n = stack.pop()
             if n.type == "type_identifier":
-                return _text(n)
+                return _text(n), _text(var) or None
             stack.extend(reversed(n.named_children))
-        return None
+        return None, _text(var) or None
 
     # ---- function facts -------------------------------------------------------------
     def has_body(self, node) -> bool:
@@ -231,6 +251,23 @@ class _Walker:
             )
             if not continues_sequence:
                 fn.cog += 1
+            if node.type not in NON_LOGICAL_OPS:
+                root = self.condition_root(p).id
+                count = self.condition_ops.get(root, 0) + 1
+                self.condition_ops[root] = count
+                fn.condition_ops = max(fn.condition_ops, count)
+
+    def is_logical(self, node) -> bool:
+        ops = self.spec.bool_ops
+        return any(not c.is_named and c.type in ops and c.type not in NON_LOGICAL_OPS
+                   for c in node.children)
+
+    def condition_root(self, node):
+        """The outermost boolean expression (or wrapper) that `node` belongs to."""
+        while (p := node.parent) is not None and (p.type in CONDITION_WRAPPERS
+                                                  or self.is_logical(p)):
+            node = p
+        return node
 
     def comment(self, node):
         sr, er = node.start_point[0], node.end_point[0]
@@ -238,8 +275,10 @@ class _Walker:
             self.comment_rows[r] = 1
         self.comments.append(_text(node))
 
-    def start_function(self, node, name: str, parent: _Fn | None, scope: tuple):
-        fn = _Fn(node=node, name=name, short=_short_name(name), params=self.count_params(node))
+    def start_function(self, node, name: str, parent: _Fn | None, scope: tuple,
+                       owners: frozenset = frozenset()):
+        fn = _Fn(node=node, name=name, short=_short_name(name), params=self.count_params(node),
+                 owners=SELF_RECEIVERS | owners | frozenset(scope[-1:]))
         self.fns.append((fn, ".".join(scope + (name,))))
         if parent is not None:
             parent.children.append(fn)
@@ -283,12 +322,14 @@ class _Walker:
         return self.control_flow(node, f, else_if)
 
     def enter_function(self, node, f: _Frame, name: str) -> _Frame:
-        scope = f.scope
+        scope, owners = f.scope, frozenset()
         if self.spec.name == "go" and node.type == "method_declaration":
-            recv = self.go_receiver(node)
+            recv, var = self.go_receiver(node)
             if recv:
                 scope += (recv,)
-        fn = self.start_function(node, name, f.fn, scope)
+            if var:
+                owners = frozenset({var})
+        fn = self.start_function(node, name, f.fn, scope, owners)
         return _Frame(0, fn, scope + (name,), 0)
 
     def control_flow(self, node, f: _Frame, else_if: bool) -> _Frame:
@@ -379,7 +420,15 @@ class _Walker:
                   or node.child_by_field_name("name"))
         if callee is None and node.named_child_count:
             callee = node.named_children[0]
-        if callee is not None and _short_name(_text(callee)) == fn.short:
+        if callee is None:
+            return
+        # From the call's start to the callee's end, so Java/Ruby/PHP calls whose callee
+        # field is only the method name still carry their receiver.
+        text = node.text[:callee.end_byte - node.start_byte].decode("utf-8", "replace")
+        m = _CALLEE_RE.fullmatch("".join(text.split()))
+        if m is None or m["name"] != fn.short:
+            return
+        if m["recv"] is None or m["recv"] in fn.owners:
             fn.recursive = True
             fn.cog += 1
 
@@ -410,6 +459,7 @@ def walk(tree, spec: LanguageSpec, total_lines: int) -> WalkResult:
             params=fn.params,
             exits=fn.exits,
             closure_depth=fn.closure,
+            condition_ops=fn.condition_ops,
         ))
     return WalkResult(
         functions=functions,

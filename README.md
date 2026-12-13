@@ -140,12 +140,13 @@ Per function:
 | Metric | Definition |
 |---|---|
 | CCN | Cyclomatic complexity: 1 + each `if`/`else if`/loop/`catch`/ternary + each `&&`, `\|\|`, `and`, `or`, `??` + each non-default `case` arm |
-| Cognitive | SonarSource-style. +1 per control structure, plus the current nesting level for `if`, loops, `catch`, ternaries and `switch`. `else if` and `else` are +1 with no nesting penalty. +1 per run of identical boolean operators (`a && b && c` = 1, `a && b \|\| c` = 2). +1 for recursion |
+| Cognitive | SonarSource-style. +1 per control structure, plus the current nesting level for `if`, loops, `catch`, ternaries and `switch`. `else if` and `else` are +1 with no nesting penalty. +1 per run of identical boolean operators (`a && b && c` = 1, `a && b \|\| c` = 2). +1 for recursion: a call to the function's own name, bare or through `self`/`this`/its class (`super().f()` and `other.f()` are not recursion) |
 | Nesting | Deepest level of nested control structures (an `else if` chain does not deepen it) |
 | Length | Source lines of code: no blank lines, comments or docstrings, and nested named functions are excluded |
 | Params | Parameter count (`self`, `cls` and Rust `self` excluded) |
 | Exits | `return`, `throw` and `raise` statements |
 | Closure depth | Depth of nested anonymous functions (lambdas, arrow functions, blocks) |
+| Condition ops | Most boolean operators (`&&`, `\|\|`, `and`, `or`) in any one condition: `a and (b or not c)` = 2. Flags compound conditions |
 
 Named nested functions are scored on their own (`outer.inner`). Anonymous functions are
 counted as part of the enclosing function and add a nesting level. When they are not
@@ -168,9 +169,10 @@ Each metric has an `(ok, bad)` pair. Its penalty is 0 at or below `ok`, rises li
 | Cognitive | 15 | 40 | 0.25 |
 | CCN | 10 | 25 | 0.20 |
 | Length (SLOC) | 30 | 100 | 0.20 |
-| Nesting | 3 | 6 | 0.20 |
+| Nesting | 3 | 6 | 0.15 |
 | Params | 4 | 8 | 0.10 |
 | Exits | 4 | 10 | 0.05 |
+| Boolean operators in one condition | 3 | 6 | 0.05 |
 
 | File metric | ok | bad | weight |
 |---|---|---|---|

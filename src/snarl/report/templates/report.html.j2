@@ -166,6 +166,7 @@
     ["sloc", "SLOC", fn => fn.sloc, "num", fn => fn.sloc],
     ["params", "Params", fn => fn.params, "num", fn => fn.params],
     ["exits", "Exits", fn => fn.exits, "num", fn => fn.exits],
+    ["condition_ops", "Bool ops", fn => fn.condition_ops, "num", fn => fn.condition_ops],
     ["file_grade", "File", fn => `<span class="g-${fn.file.grade}">${fn.file.grade}</span>`, "", fn => fn.file.score],
     ["reasons", "Why", fn => chips(fn.reasons), "", fn => (fn.reasons || []).join()],
   ];

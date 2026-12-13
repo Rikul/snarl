@@ -14,9 +14,11 @@ FUNCTION_RULES: dict[str, tuple[str, float, float, float]] = {
     "cognitive": ("cognitive", 15, 40, 0.25),
     "ccn": ("CCN", 10, 25, 0.20),
     "sloc": ("length", 30, 100, 0.20),
-    "nesting": ("nesting", 3, 6, 0.20),
+    "nesting": ("nesting", 3, 6, 0.15),
     "params": ("params", 4, 8, 0.10),
     "exits": ("exits", 4, 10, 0.05),
+    # Boolean operators already count toward CCN, so this one stays light.
+    "condition_ops": ("boolean ops in one condition", 3, 6, 0.05),
 }
 
 # File-level rules; `todo_density` is TODOs per 100 SLOC.
