@@ -56,18 +56,20 @@
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   td.path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;
             word-break: break-all; }
-  .grade { font-weight: 700; display: inline-block; min-width: 4.2em; }
+  .grade { font-weight: 700; display: inline-block; min-width: 4.2em; white-space: nowrap; }
   td:first-child { white-space: nowrap; }
   .flag { color: var(--f); font-weight: 600; white-space: nowrap; }
   .chip { display: inline-block; padding: 1px 8px; margin: 1px 4px 1px 0; border-radius: 10px;
           background: var(--bg); border: 1px solid var(--line); font-size: 12px;
           color: var(--muted); }
-  tr.file-row { cursor: pointer; }
-  tr.file-row:hover td { background: color-mix(in srgb, var(--accent) 6%, transparent); }
-  tr.detail td { background: var(--bg); padding: 8px 10px 12px 34px; }
-  tr.detail table { font-size: 13px; }
+  table.tree td { vertical-align: middle; }  /* mixed fonts and chips: keep a row on one line */
+  .chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }  /* long reasons wrap in their cell */
+  /* Names past the column's cap are cut with an ellipsis (hover shows the full path), so a
+     deep tree does not squeeze the other columns. */
+  table.tree .nm { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  table.tree td.why { min-width: 200px; }
+  tr.dir-row td { background: var(--bg); font-weight: 600; }
   tr.is-flagged td { background: color-mix(in srgb, var(--f) 9%, transparent); }
-  .caret { display: inline-block; width: 1em; color: var(--muted); }
   #hotspot { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
              margin-top: 12px; padding: 8px; }
   #hotspot svg text { fill: var(--muted); font-size: 11px; }
@@ -146,7 +148,7 @@
   DATA.files.forEach(f => f.classes.forEach(c => CLASSES.push({...c, path: f.path})));
 
   const state = { tab: "files", filter: "", flagged: false,
-                  sort: { files: ["score", 1], functions: ["score", 1], classes: ["wmc", -1] }, open: new Set() };
+                  sort: { files: ["name", 1], functions: ["score", 1], classes: ["wmc", -1] } };
 
   const esc = s => String(s ?? "").replace(/[&<>"']/g,
     c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
@@ -161,18 +163,26 @@
   document.getElementById("legend").innerHTML = Object.entries(S.grades)
     .map(([g, n]) => `<span class="g-${g}">${g} ${n}</span>`).join("");
 
+  // Files tab columns: [key, label, render(row), css class, sort key(file)]. A row is a
+  // file, or a folder ({dir: true, ...} with totals over the files shown inside it).
+  const GRADE_CUTOFFS = {{ grade_cutoffs | tojson }};
+  const letter = s => (GRADE_CUTOFFS.find(([cut]) => s >= cut) || [0, "F"])[1];
+  const NAME_W = 300;  // px, Name column including indentation
+  const indent = r => 10 + 18 * r.depth;
+  const pad = r => `padding-left:${indent(r)}px`;
   const FILE_COLS = [
-    ["score", "Grade", f => grade(f.grade, f.score), "", f => f.score],
-    ["flagged_functions", "⚠", f => f.flagged_functions ? `<span class="flag">⚠ ${f.flagged_functions}</span>` : "", "num", f => f.flagged_functions],
-    ["path", "Path", f => esc(f.path), "path", f => f.path],
-    ["lang", "Lang", f => esc(f.lang), "", f => f.lang],
-    ["sloc", "SLOC", f => f.sloc, "num", f => f.sloc],
-    ["fns", "Fns", f => f.functions.length, "num", f => f.functions.length],
-    ["max_ccn", "Max CCN", f => f.max_ccn, "num", f => f.max_ccn],
-    ["duplication", "Dup %", f => f.duplication, "num", f => f.duplication],
-    ...(GIT ? [["churn", "Churn", f => f.churn ?? 0, "num", f => f.churn ?? 0],
-               ["hotspot", "Hotspot", f => f.hotspot ?? 0, "num", f => f.hotspot ?? 0]] : []),
-    ["reasons", "Why", f => chips(f.reasons), "", f => (f.reasons || []).join()],
+    ["name", "Name", r => `<span class="nm" style="max-width:${Math.max(60, NAME_W - indent(r))}px">${esc(r.name)}${r.dir ? "/" : ""}</span>`, "path", f => f.path],
+    ["score", "Grade", r => grade(r.grade, r.score), "", f => f.score],
+    ["flagged_functions", "⚠", r => r.flagged_functions ? `<span class="flag">⚠ ${r.flagged_functions}</span>` : "", "num", f => f.flagged_functions],
+    ["files", "Files", r => r.dir ? r.files : "", "num", () => 1],
+    ["lang", "Lang", r => r.dir ? "" : esc(r.lang), "", f => f.lang],
+    ["sloc", "SLOC", r => r.sloc, "num", f => f.sloc],
+    ["fns", "Fns", r => r.fns, "num", f => f.functions.length],
+    ["max_ccn", "Max CCN", r => r.max_ccn, "num", f => f.max_ccn],
+    ["duplication", "Dup %", r => r.dir ? "" : r.duplication, "num", f => f.duplication],
+    ...(GIT ? [["churn", "Churn", r => r.churn ?? 0, "num", f => f.churn ?? 0],
+               ["hotspot", "Hotspot", r => r.dir ? "" : r.hotspot ?? 0, "num", f => f.hotspot ?? 0]] : []),
+    ["reasons", "Why", r => r.dir ? "" : chips(r.reasons), "why", f => (f.reasons || []).join()],
   ];
   const FN_COLS = [
     ["score", "Grade", fn => grade(fn.grade, fn.score), "", fn => fn.score],
@@ -218,33 +228,77 @@
     }).join("") + "</tr>";
   }
 
-  function fnTable(fns) {
-    if (!fns.length) return '<div class="empty">No functions.</div>';
-    const cols = FN_COLS.filter(c => c[0] !== "location" && c[0] !== "file_grade");
-    return `<table><thead><tr>${cols.map(c => `<th class="${c[3]}">${c[1]}</th>`).join("")}</tr></thead><tbody>` +
-      fns.map(fn => `<tr class="${fn.flagged ? "is-flagged" : ""}">` +
-        cols.map(c => `<td class="${c[3]}">${c[0] === "name" ? esc(fn.name) + ` <span class="muted">:${fn.start_line}</span>` : c[2](fn)}</td>`).join("") +
-        "</tr>").join("") + "</tbody></table>";
-  }
-
   function matches(text) { return !state.filter || text.toLowerCase().includes(state.filter); }
 
+  // The Files tab as a directory tree. Folders come first, alphabetically; files inside
+  // a folder follow the chosen sort (by name unless a column header was clicked). A chain
+  // of folders holding only one subfolder shows as one row (`src/snarl/`).
+  function fileTree(files) {
+    const root = { name: "", dirs: new Map(), files: [] };
+    for (const f of files) {
+      const parts = f.path.split("/");
+      let node = root;
+      for (const part of parts.slice(0, -1)) {
+        if (!node.dirs.has(part)) node.dirs.set(part, { name: part, dirs: new Map(), files: [] });
+        node = node.dirs.get(part);
+      }
+      node.files.push(f);
+    }
+    return root;
+  }
+
+  function folderTotals(node) {
+    const kids = [...node.dirs.values()].map(folderTotals);
+    const t = { files: node.files.length, sloc: 0, weighted: 0, weight: 0, fns: 0,
+                flagged_functions: 0, max_ccn: 0, churn: 0 };
+    for (const f of node.files) {
+      const w = Math.max(f.sloc, 1);
+      t.sloc += f.sloc; t.weighted += f.score * w; t.weight += w; t.fns += f.functions.length;
+      t.flagged_functions += f.flagged_functions; t.max_ccn = Math.max(t.max_ccn, f.max_ccn);
+      t.churn += f.churn || 0;
+    }
+    for (const k of kids) {
+      for (const key of ["files", "sloc", "weighted", "weight", "fns", "flagged_functions", "churn"]) t[key] += k[key];
+      t.max_ccn = Math.max(t.max_ccn, k.max_ccn);
+    }
+    node.totals = t;
+    return t;
+  }
+
+  function treeRows(node, depth, out) {
+    const [key, dir] = state.sort.files;
+    const col = FILE_COLS.find(c => c[0] === key) || FILE_COLS[0];
+    for (let d of [...node.dirs.values()].sort((a, b) => a.name.localeCompare(b.name))) {
+      let name = d.name;
+      while (!d.files.length && d.dirs.size === 1) {  // collapse single-folder chains
+        d = d.dirs.values().next().value;
+        name += "/" + d.name;
+      }
+      const t = d.totals, score = Math.round(10 * t.weighted / t.weight) / 10;
+      out.push({ dir: true, name, depth, score, grade: letter(score), ...t });
+      treeRows(d, depth + 1, out);
+    }
+    const files = node.files.slice().sort((a, b) => {
+      const x = col[4](a), y = col[4](b);
+      return ((x < y ? -1 : x > y ? 1 : 0) * dir) || a.path.localeCompare(b.path);
+    });
+    for (const f of files)
+      out.push({ ...f, name: f.path.split("/").pop(), fns: f.functions.length, depth });
+    return out;
+  }
+
   function renderFiles() {
-    let rows = DATA.files.filter(f => matches(f.path) || f.functions.some(fn => matches(fn.name)));
-    if (state.flagged) rows = rows.filter(f => f.flagged_functions > 0);
-    rows = sortRows(rows, FILE_COLS, state.sort.files);
-    document.getElementById("count").textContent = `${rows.length} of ${DATA.files.length} files`;
-    if (!rows.length) return '<div class="empty">No files match.</div>';
-    return `<table><thead>${header(FILE_COLS, state.sort.files, "files")}</thead><tbody>` +
-      rows.map(f => {
-        const open = state.open.has(f.path);
-        let fns = f.functions.slice().sort((a, b) => a.score - b.score);
-        if (state.flagged) fns = fns.filter(fn => fn.flagged);
-        const main = `<tr class="file-row" data-path="${esc(f.path)}">` + FILE_COLS.map(([key, , render, cls], i) =>
-          `<td class="${cls}">${i === 0 ? `<span class="caret">${open ? "▾" : "▸"}</span>` : ""}${render(f)}</td>`).join("") + "</tr>";
-        const detail = open ? `<tr class="detail"><td colspan="${FILE_COLS.length}">${fnTable(fns)}</td></tr>` : "";
-        return main + detail;
-      }).join("") + "</tbody></table>";
+    let files = DATA.files.filter(f => matches(f.path) || f.functions.some(fn => matches(fn.name)));
+    if (state.flagged) files = files.filter(f => f.flagged_functions > 0);
+    document.getElementById("count").textContent = `${files.length} of ${DATA.files.length} files`;
+    if (!files.length) return '<div class="empty">No files match.</div>';
+    const tree = fileTree(files);
+    folderTotals(tree);
+    const rows = treeRows(tree, 0, []);
+    return `<table class="tree"><thead>${header(FILE_COLS, state.sort.files, "files")}</thead><tbody>` +
+      rows.map(r => `<tr class="${r.dir ? "dir-row" : ""}">` + FILE_COLS.map(([key, , render, cls]) =>
+        `<td class="${cls}"${key === "name" ? ` style="${pad(r)}" title="${esc(r.path || r.name)}"` : ""}>${render(r)}</td>`).join("") +
+        "</tr>").join("") + "</tbody></table>";
   }
 
   function renderFunctions() {
@@ -442,13 +496,6 @@
     if (th) {
       const s = state.sort[th.dataset.table];
       state.sort[th.dataset.table] = s[0] === th.dataset.sort ? [s[0], -s[1]] : [th.dataset.sort, th.classList.contains("num") ? -1 : 1];
-      render();
-      return;
-    }
-    const row = e.target.closest("tr.file-row");
-    if (row) {
-      const p = row.dataset.path;
-      state.open.has(p) ? state.open.delete(p) : state.open.add(p);
       render();
     }
   });

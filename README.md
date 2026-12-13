@@ -128,7 +128,9 @@ skipped and counted in the summary.
   functions and classes, the repo-wide `worst_functions` ranking, and `god_classes`.
 - **HTML**: a single self-contained page (no network). It has:
   - summary cards and the grade distribution
-  - a **Files** tab: sortable and filterable, with rows that expand to show their functions
+  - a **Files** tab: the directory tree, folders first, each with totals for the files inside
+    it (grade from their SLOC-weighted score). Files within a folder are sorted by name, or
+    by the column clicked. Filterable
   - a **Functions** tab: every function in the repo, with a "flagged only" toggle
   - a **Classes** tab: every class with its WMC, methods and SLOC; "flagged only" shows the
     god classes

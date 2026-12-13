@@ -8,6 +8,7 @@ from importlib.resources import files
 
 from jinja2 import Environment, select_autoescape
 
+from ..scoring import GRADES
 from .common import Report
 from .json_out import build
 
@@ -23,5 +24,6 @@ def render(report: Report, **_ignored) -> str:
     return template.render(
         summary=data["summary"],
         payload=payload,
+        grade_cutoffs=[list(g) for g in GRADES],
         generated=datetime.fromtimestamp(report.generated_at).strftime("%Y-%m-%d %H:%M"),
     )
