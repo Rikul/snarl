@@ -76,8 +76,10 @@ def project_name(path: Path, git_root: Path | None) -> str:
 
 @click.command(context_settings={"help_option_names": ["-h", "--help"]})
 @click.argument("path", default=".", type=click.Path(exists=True, path_type=Path))
-@click.option("--format", "fmt", type=click.Choice(["text", "json", "html"]), default="text",
-              show_default=True, help="Output format.")
+@click.option("--json", "as_json", is_flag=True, help="Output JSON instead of text.")
+@click.option("--html", "as_html", is_flag=True,
+              help="Write an HTML report instead of text (to the -o file, or "
+                   f"{DEFAULT_HTML_OUTPUT}).")
 @click.option("-o", "--output", type=click.Path(dir_okay=False, path_type=Path),
               help=f"Write to this file (default: stdout; html: {DEFAULT_HTML_OUTPUT}).")
 @click.option("--git/--no-git", "use_git", default=None,
@@ -103,12 +105,15 @@ def project_name(path: Path, git_root: Path | None) -> str:
 @click.option("--min-function-score", type=float, metavar="N",
               help="Exit with code 1 if any function scores below N.")
 @click.version_option(__version__, prog_name="snarl")
-def main(path, fmt, output, use_git, since, diff_ref, lang_csv, excludes, view, sort, top,
-         flagged_only, min_score, min_function_score):
+def main(path, as_json, as_html, output, use_git, since, diff_ref, lang_csv, excludes, view,
+         sort, top, flagged_only, min_score, min_function_score):
     """Score code health per file and per function, to show what to refactor first.
 
     Analyzes PATH (default: the current directory).
     """
+    if as_json and as_html:
+        raise click.UsageError("--json and --html cannot be used together.")
+    fmt = "json" if as_json else "html" if as_html else "text"
     try:
         langs = resolve_langs(lang_csv)
     except ValueError as e:

@@ -34,7 +34,7 @@ def test_views_and_flagged(tmp_path, fixtures_dir):
 
 def test_json_output(tmp_path, fixtures_dir):
     res = CliRunner().invoke(main, [str(project(tmp_path, fixtures_dir)), "--no-git",
-                                    "--format", "json", "--top", "3"])
+                                    "--json", "--top", "3"])
     data = json.loads(res.output)
     assert data["schema_version"] == 1
     assert data["summary"]["files"] == 13
@@ -46,10 +46,16 @@ def test_json_output(tmp_path, fixtures_dir):
 def test_html_output(tmp_path, fixtures_dir):
     out = tmp_path / "r.html"
     res = CliRunner().invoke(main, [str(project(tmp_path, fixtures_dir)), "--no-git",
-                                    "--format", "html", "-o", str(out)])
+                                    "--html", "-o", str(out)])
     assert res.exit_code == 0
     html = out.read_text()
     assert html.startswith("<!DOCTYPE html>") and "tangled" in html and "<script" in html
+
+
+def test_json_and_html_together_is_an_error(tmp_path, fixtures_dir):
+    res = CliRunner().invoke(main, [str(project(tmp_path, fixtures_dir)), "--no-git",
+                                    "--json", "--html"])
+    assert res.exit_code == 2 and "cannot be used together" in res.output
 
 
 def test_ci_gates(tmp_path, fixtures_dir):
@@ -106,7 +112,7 @@ def test_default_shows_40_rows(tmp_path):
 
 def test_json_reports_total_functions(tmp_path, fixtures_dir):
     res = CliRunner().invoke(main, [str(project(tmp_path, fixtures_dir)), "--no-git",
-                                    "--format", "json", "--top", "3"])
+                                    "--json", "--top", "3"])
     data = json.loads(res.output)
     assert len(data["worst_functions"]) == 3
     assert data["worst_functions_total"] == 25
@@ -120,12 +126,12 @@ def test_god_classes_in_text_json_and_html(tmp_path):
     root = str(tmp_path)
     res = CliRunner().invoke(main, [root, "--no-git"])
     assert "1 god class" in res.output and "God classes (sorted by WMC)" in res.output
-    data = json.loads(CliRunner().invoke(main, [root, "--no-git", "--format", "json"]).output)
+    data = json.loads(CliRunner().invoke(main, [root, "--no-git", "--json"]).output)
     assert data["summary"]["god_classes"] == 1
     assert [(c["name"], c["path"], c["wmc"]) for c in data["god_classes"]] == [
         ("Big", "big.py", 50)]
     html = tmp_path / "r.html"
-    CliRunner().invoke(main, [root, "--no-git", "--format", "html", "-o", str(html)])
+    CliRunner().invoke(main, [root, "--no-git", "--html", "-o", str(html)])
     assert 'data-tab="classes"' in html.read_text()
 
 

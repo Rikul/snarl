@@ -75,8 +75,8 @@ snarl
 snarl path/to/project
 
 # HTML report (writes snarl-report.html) or JSON
-snarl src --format html
-snarl --format json -o health.json
+snarl src --html
+snarl --json -o health.json
 
 # Only the flagged functions, ranked across the whole repo
 snarl --view functions --flagged
@@ -97,7 +97,7 @@ snarl --min-score 60 --min-function-score 40
 | Option | Meaning |
 |---|---|
 | `PATH` | Directory or single file to analyze (default `.`) |
-| `--format text\|json\|html` | Output format (default `text`) |
+| `--json`, `--html` | Output JSON or an HTML report instead of text |
 | `-o, --output FILE` | Write to a file (html defaults to `snarl-report.html`) |
 | `--git / --no-git` | Use git for file listing, churn and hotspots. Default: on when PATH is inside a repo |
 | `--since` | Churn window, anything `git log --since` accepts (default `6 months`) |

@@ -65,7 +65,7 @@ def test_cli_with_relative_path_uses_git(repo, monkeypatch):
     from snarl.cli import main
 
     monkeypatch.chdir(repo.parent)
-    res = CliRunner().invoke(main, [repo.name, "--format", "json", "--since", "1 year"])
+    res = CliRunner().invoke(main, [repo.name, "--json", "--since", "1 year"])
     data = json.loads(res.output)
     assert data["summary"]["git"] is True
     churn = {f["path"]: f["churn"] for f in data["files"]}
@@ -81,7 +81,7 @@ def test_cli_diff_only_analyzes_changed_files(repo):
 
     run(repo, "checkout", "-q", "-b", "feature")
     (repo / "b.py").write_text("def g(x):\n    return x\n")
-    res = CliRunner().invoke(main, [str(repo), "--diff", "main", "--format", "json"])
+    res = CliRunner().invoke(main, [str(repo), "--diff", "main", "--json"])
     data = json.loads(res.output)
     assert [f["path"] for f in data["files"]] == ["b.py"]
     assert data["summary"]["diff_ref"] == "main"
@@ -104,7 +104,7 @@ def test_report_titles_name_the_project(repo):
     from snarl.cli import main
 
     out = repo / "r.html"
-    CliRunner().invoke(main, [str(repo), "--format", "html", "-o", str(out)])
+    CliRunner().invoke(main, [str(repo), "--html", "-o", str(out)])
     html = out.read_text()
     assert f"<title>{repo.name} code health</title>" in html
     assert f"<h1>{repo.name} code health" in html
