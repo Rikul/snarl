@@ -54,12 +54,12 @@
        background: var(--panel); }
   th.sorted::after { content: " ▲"; } th.sorted.desc::after { content: " ▼"; }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-  td.num { white-space: nowrap; }  /* keep a ⚠ on the same line as its value */
+  td.num { white-space: nowrap; }
   td.path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
   .grade { font-weight: 700; display: inline-block; min-width: 4.2em; white-space: nowrap; }
   td:first-child { white-space: nowrap; }
   .flag { color: var(--f); font-weight: 600; white-space: nowrap; }
-  .warn { color: var(--f); cursor: help; }
+  .bad { color: var(--f); font-weight: 700; cursor: help; }
   table.tree td { vertical-align: middle; }  /* names are in a smaller monospace font */
   /* Names past the column's cap are cut with an ellipsis (hover shows the full path), so a
      deep tree does not squeeze the other columns. */
@@ -171,9 +171,9 @@
   const esc = s => String(s ?? "").replace(/[&<>"']/g,
     c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
   const grade = (g, s) => `<span class="grade g-${g}">${g} ${Number(s).toFixed(1)}</span>`;
-  // A red ⚠ in front of a value that costs points; hovering it gives the threshold.
-  const warn = tip => `<span class="warn" title="${esc(tip)}">⚠</span> `;
-  const scored = (v, rule) => (rule && v > rule[0] ? warn(`ok ≤ ${rule[0]}`) : "") + v;
+  // A value that costs points shows in bold red; hovering it gives the threshold.
+  const bad = (v, tip) => `<span class="bad" title="${esc(tip)}">${v}</span>`;
+  const scored = (v, rule) => rule && v > rule[0] ? bad(v, `ok ≤ ${rule[0]}`) : v;
   // Names and paths may wrap only between words: after a separator (src/<wbr>app.<wbr>py,
   // get_<wbr>rows) or before a capital in camelCase (Chat<wbr>Model), never mid-word.
   const brk = text => esc(text).replace(/([/.:_-])/g, "$1<wbr>").replace(/([a-z0-9])(?=[A-Z])/g, "$1<wbr>");
@@ -215,7 +215,6 @@
     },
     functions: {
       score: "Health score, 0-100: 100 minus the weighted penalties of its metrics. " + GRADE_HELP,
-      flagged: FLAG_HELP,
       name: "Function name, qualified by its class or enclosing function (Class.method, outer.inner).",
       location: "File and starting line. Click to show the file in the Files tab.",
       ccn: "Cyclomatic complexity: 1 + each if / else if / loop / catch / ternary, each && || and or ??, and each non-default case. Counts the independent paths through the function." + fr("ccn"),
@@ -247,13 +246,13 @@
     ["name", "Name", r => `<span class="nm" style="max-width:${Math.max(60, NAME_W - indent(r))}px">` +
       `<span class="caret">${r.dir || r.fns ? (r.open ? "▾" : "▸") : ""}</span>${esc(r.name)}${r.dir ? "/" : ""}</span>`, "path", f => f.path],
     ["score", "Grade", r => grade(r.grade, r.score), "", f => f.score],
-    ["flagged_functions", "⚠", r => r.flagged_functions ? `<span class="flag">⚠ ${r.flagged_functions}</span>` : "", "num", f => f.flagged_functions],
+    ["flagged_functions", "⚠", r => r.flagged_functions ? `<span class="flag">${r.flagged_functions}</span>` : "", "num", f => f.flagged_functions],
     ["files", "Files", r => r.dir ? r.files : "", "num", () => 1],
     ["lang", "Lang", r => r.dir ? "" : esc(r.lang), "", f => f.lang],
     ["sloc", "SLOC", r => r.dir ? r.sloc : scored(r.sloc, RULES.file.sloc), "num", f => f.sloc],
     ["fns", "Fns", r => r.dir || !r.fns ? r.fns :
-      (r.fns > RULES.file.function_count[0] ? warn(`ok ≤ ${RULES.file.function_count[0]}`) : "") +
-      `<a href="#" class="jump" data-goto-fns="${esc(r.path)}" title="Show in the Functions tab">${r.fns} →</a>`,
+      `<a href="#" class="jump" data-goto-fns="${esc(r.path)}" title="Show in the Functions tab">` +
+      `${scored(r.fns, RULES.file.function_count)} →</a>`,
       "num", f => f.functions.length],
     ["max_ccn", "Max CCN", r => r.max_ccn, "num", f => f.max_ccn],
     // Duplication is not scored for files without functions (data files).
@@ -263,7 +262,6 @@
   ];
   const FN_COLS = [
     ["score", "Grade", fn => grade(fn.grade, fn.score), "", fn => fn.score],
-    ["flagged", "⚠", fn => fn.flagged ? '<span class="flag">⚠</span>' : "", "num", fn => fn.flagged ? 1 : 0],
     ["name", "Function", fn => brk(fn.name), "path", fn => fn.name],
     ["location", "Location", fn => fileLink(fn.path, fn.start_line), "path", fn => fn.path + ":" + String(fn.start_line).padStart(7, "0")],
     ["ccn", "CCN", fn => scored(fn.ccn, RULES.function.ccn), "num", fn => fn.ccn],
@@ -274,15 +272,15 @@
     ["exits", "Exits", fn => scored(fn.exits, RULES.function.exits), "num", fn => fn.exits],
     ["condition_ops", "Bool ops", fn => scored(fn.condition_ops, RULES.function.condition_ops), "num", fn => fn.condition_ops],
     ["fan_out", "Fan-out", fn => scored(fn.fan_out, RULES.function.fan_out), "num", fn => fn.fan_out],
-    ["unreachable", "Unreachable", fn => fn.unreachable ? warn("any unreachable code flags the function") + fn.unreachable : "", "num", fn => fn.unreachable],
+    ["unreachable", "Unreachable", fn => fn.unreachable ? bad(fn.unreachable, "any unreachable code flags the function") : "", "num", fn => fn.unreachable],
     ["file_grade", "File", fn => `<span class="g-${fn.file.grade}">${fn.file.grade}</span>`, "", fn => fn.file.score],
   ];
 
   // In a god class, mark the measures that made it one.
   const godPart = (c, key, label) =>
-    (c.god_class && c[key] >= RULES.god[key] ? warn(`god class at ${label} ≥ ${RULES.god[key]}`) : "") + c[key];
+    c.god_class && c[key] >= RULES.god[key] ? bad(c[key], `god class at ${label} ≥ ${RULES.god[key]}`) : c[key];
   const CLASS_COLS = [
-    ["god_class", "⚠", c => c.god_class ? '<span class="flag">⚠ god class</span>' : "", "num", c => c.god_class ? 1 : 0],
+    ["god_class", "⚠", c => c.god_class ? '<span class="flag">god class</span>' : "", "num", c => c.god_class ? 1 : 0],
     ["name", "Class", c => brk(c.name), "path", c => c.name],
     ["location", "Location", c => fileLink(c.path, c.start_line), "path", c => c.path + ":" + String(c.start_line).padStart(7, "0")],
     ["wmc", "WMC", c => godPart(c, "wmc", "WMC"), "num", c => c.wmc],
@@ -628,7 +626,7 @@
     const here = [p.f, ...hotspotPoints.filter(q => q !== p && Math.hypot(q.cx - p.cx, q.cy - p.cy) < Math.max(q.r, p.r))
       .map(q => q.f).sort((a, b) => a.score - b.score)];
     const line = f => `${grade(f.grade, f.score)} <b>${esc(f.path)}</b> · churn ${f.churn || 0} · ${f.sloc} SLOC` +
-      (f.flagged_functions ? ` · <span class="flag">⚠ ${f.flagged_functions}</span>` : "");
+      (f.flagged_functions ? ` · <span class="flag">${f.flagged_functions} flagged</span>` : "");
     const SHOWN = 8;
     tip.innerHTML = (here.length > 1 ? `<div class="muted">${here.length} files here</div>` : "") +
       here.slice(0, SHOWN).map(line).join("<br>") +

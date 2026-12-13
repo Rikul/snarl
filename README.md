@@ -213,7 +213,8 @@ scores.
 A function is **flagged (⚠)** when its score is below 60 or any single metric reaches its
 `bad` threshold, whatever its file's score. Each score lists its biggest contributors as
 reasons, e.g. `cognitive 34 (ok ≤15)` (text and JSON). In the HTML report, each value that
-costs points has a red ⚠ instead; hovering it shows its threshold. Unreachable code also
+costs points is bold red instead; hovering it shows its threshold, and flagged
+functions have a red row. Unreachable code also
 flags a function and is listed first among its reasons, but does not lower its score.
 
 A class is a **god class** when it is both complex and big: WMC ≥ 50, and either 20 or
