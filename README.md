@@ -147,6 +147,7 @@ Per function:
 | Exits | `return`, `throw` and `raise` statements |
 | Closure depth | Depth of nested anonymous functions (lambdas, arrow functions, blocks) |
 | Condition ops | Most boolean operators (`&&`, `\|\|`, `and`, `or`) in any one condition: `a and (b or not c)` = 2. Flags compound conditions |
+| Fan-out | Distinct functions called, by name as written: `self.save` and `db.save` are two, repeated calls count once. Builtins and constructors count |
 | Unreachable | Statements after a `return`, `throw`/`raise`, `break` or `continue` in the same block. Statements after a goto label, case label or Ruby `rescue`/`ensure` are reachable, and function declarations (hoisted in JS) are not counted |
 
 Named nested functions are scored on their own (`outer.inner`). Anonymous functions are
@@ -169,11 +170,12 @@ Each metric has an `(ok, bad)` pair. Its penalty is 0 at or below `ok`, rises li
 |---|---|---|---|
 | Cognitive | 15 | 40 | 0.25 |
 | CCN | 10 | 25 | 0.20 |
-| Length (SLOC) | 30 | 100 | 0.20 |
+| Length (SLOC) | 30 | 100 | 0.15 |
 | Nesting | 3 | 6 | 0.15 |
 | Params | 4 | 8 | 0.10 |
 | Exits | 4 | 10 | 0.05 |
 | Boolean operators in one condition | 3 | 6 | 0.05 |
+| Fan-out | 12 | 25 | 0.05 |
 
 | File metric | ok | bad | weight |
 |---|---|---|---|

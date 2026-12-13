@@ -167,6 +167,7 @@
     ["params", "Params", fn => fn.params, "num", fn => fn.params],
     ["exits", "Exits", fn => fn.exits, "num", fn => fn.exits],
     ["condition_ops", "Bool ops", fn => fn.condition_ops, "num", fn => fn.condition_ops],
+    ["fan_out", "Fan-out", fn => fn.fan_out, "num", fn => fn.fan_out],
     ["unreachable", "Unreachable", fn => fn.unreachable || "", "num", fn => fn.unreachable],
     ["file_grade", "File", fn => `<span class="g-${fn.file.grade}">${fn.file.grade}</span>`, "", fn => fn.file.score],
     ["reasons", "Why", fn => chips(fn.reasons), "", fn => (fn.reasons || []).join()],

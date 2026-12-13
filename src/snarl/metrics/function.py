@@ -7,6 +7,7 @@ Per function it computes:
 - nesting: deepest level of nested control structures
 - params, exits (return/throw/raise), closure_depth (nested anonymous functions), sloc
 - condition_ops: the most boolean operators in any one condition (`a and b and c` -> 2)
+- fan_out: distinct functions called, by callee text (`self.save` and `db.save` are two)
 - unreachable: statements that follow a return/throw/raise/break/continue in the same block
 
 The same walk also collects the per-line data the file-level metrics need (code rows,
@@ -44,6 +45,7 @@ _IDENT_RE = re.compile(r"[A-Za-z_$][\w$]*")
 _CALLEE_RE = re.compile(r"(?:(?P<recv>.+?)(?:\?\.|\.|::|->))?(?P<name>[A-Za-z_$][\w$]*)")
 # Receivers that refer to the function's own object or class, so `self.foo()` inside
 # `foo` is recursion while `super().foo()` or `other.foo()` is not.
+_ARGS_RE = re.compile(r"\(.*\)")  # call arguments inside a callee: `a(x).b` -> `a().b`
 SELF_RECEIVERS = frozenset({"self", "this", "Self", "cls", "static", "$this"})
 # Nodes that wrap a boolean expression without ending it: `not (a and b) and c` is one
 # condition with two operators.
@@ -96,6 +98,7 @@ class _Fn:
     unreachable: int = 0
     recursive: bool = False
     owners: frozenset = frozenset()  # receivers that mean "this object or class"
+    callees: set = field(default_factory=set)
     children: list = field(default_factory=list)
 
 
@@ -396,7 +399,7 @@ class _Walker:
         elif t in spec.return_nodes:
             fn.exits += t != "jump_expression" or self._is_return_jump(node)
         elif t in spec.call_nodes:
-            self._check_recursion(node, fn)
+            self.call(node, fn)
         return child
 
     @staticmethod
@@ -454,9 +457,8 @@ class _Walker:
         first = node.children[0].type if node.child_count else ""
         return first.startswith("return") or first == "throw"
 
-    def _check_recursion(self, node, fn: _Fn) -> None:
-        if fn.recursive:
-            return
+    def call(self, node, fn: _Fn) -> None:
+        """Record a call for fan-out and check whether it is recursion."""
         callee = (node.child_by_field_name("function") or node.child_by_field_name("method")
                   or node.child_by_field_name("name"))
         if callee is None and node.named_child_count:
@@ -466,7 +468,11 @@ class _Walker:
         # From the call's start to the callee's end, so Java/Ruby/PHP calls whose callee
         # field is only the method name still carry their receiver.
         text = node.text[:callee.end_byte - node.start_byte].decode("utf-8", "replace")
-        m = _CALLEE_RE.fullmatch("".join(text.split()))
+        text = "".join(text.split())
+        fn.callees.add(_ARGS_RE.sub("()", text))
+        if fn.recursive:
+            return
+        m = _CALLEE_RE.fullmatch(text)
         if m is None or m["name"] != fn.short:
             return
         if m["recv"] is None or m["recv"] in fn.owners:
@@ -501,6 +507,7 @@ def walk(tree, spec: LanguageSpec, total_lines: int) -> WalkResult:
             exits=fn.exits,
             closure_depth=fn.closure,
             condition_ops=fn.condition_ops,
+            fan_out=len(fn.callees),
             unreachable=fn.unreachable,
         ))
     return WalkResult(

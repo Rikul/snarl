@@ -156,6 +156,44 @@ def test_condition_ops_counts_the_largest_single_condition():
     assert fn(m, "f").condition_ops == 4
 
 
+def test_fan_out_counts_distinct_callees():
+    m = py("""
+        def f(self, db, x):
+            self.save(x)
+            db.save(x)
+            db.save(x + 1)
+            print(len(x))
+            Path(x).resolve()
+            Path(x + "/").resolve()
+            items = [str(i) for i in x]
+            return lambda: helper()
+        """)
+    # self.save, db.save, print, len, Path, Path().resolve, str, helper
+    assert fn(m, "f").fan_out == 8
+
+
+def test_fan_out_of_nested_function_is_its_own():
+    m = py("""
+        def outer():
+            a()
+            def inner():
+                b()
+                c()
+            return inner
+        """)
+    assert fn(m, "outer").fan_out == 1
+    assert fn(m, "outer.inner").fan_out == 2
+
+
+@pytest.mark.parametrize("lang,code", [
+    ("java", "class A { void f() { this.g(); x.g(); x.g(); h(); } }"),
+    ("go", "package p\nfunc f() { g(); x.G(); x.G(); fmt.Println() }"),
+    ("ruby", "def f\n  g(1)\n  x.g\n  x.g\n  h(2)\nend\n"),
+])
+def test_fan_out_across_languages(lang, code):
+    assert analyze(code, lang).functions[0].fan_out == 3
+
+
 def test_unreachable_statements_after_exits():
     m = py("""
         def f(xs):

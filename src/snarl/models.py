@@ -18,6 +18,7 @@ class FunctionMetrics:
     exits: int = 0
     closure_depth: int = 0
     condition_ops: int = 0  # most boolean operators in one condition
+    fan_out: int = 0  # distinct functions called
     unreachable: int = 0  # statements after a return/throw/break in the same block
     # Filled in by scoring.
     score: float = 100.0
