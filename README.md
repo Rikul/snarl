@@ -124,7 +124,8 @@ skipped and counted in the summary.
   functions, max CCN, duplication %, and churn and hotspot with git), then the *worst
   functions across all files* with `path:line`, then any *god classes*. Grades are colored on a terminal; set
   `NO_COLOR` to turn that off.
-- **JSON** (`schema_version: 1`): `summary`, every file with its metrics, reasons,
+- **JSON** (`schema_version: 1`): `summary` (with `project`, the repo's name plus the
+  subfolder analyzed, and the absolute `path`), every file with its metrics, reasons,
   functions and classes, the repo-wide `worst_functions` ranking, and `god_classes`.
 - **HTML**: a single self-contained page (no network). It has:
   - summary cards and the grade distribution
@@ -132,7 +133,7 @@ skipped and counted in the summary.
   - a **Files** tab: the directory tree, folders first, each with totals for the files inside
     it (grade from their SLOC-weighted score). Folders start collapsed: click one to open
     it, or use *Expand all* / *Collapse all*. Click a file to list its functions. Files within
-    a folder are sorted by name, or by the column clicked. A file's function count links to
+    a folder are sorted by grade, best first, or by the column clicked. A file's function count links to
     its functions in the Functions tab
   - a **Functions** tab: every function in the repo, with a "flagged only" toggle. Each
     location links back to its file in the Files tab

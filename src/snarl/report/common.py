@@ -22,6 +22,8 @@ class Report:
     git: bool = False
     since: str | None = None
     diff_ref: str | None = None
+    project: str = ""  # what the report is about: repo name, plus the subfolder analyzed
+    path: str = ""     # the analyzed path, absolute
     skipped: list[tuple[str, str]] = field(default_factory=list)
     generated_at: float = field(default_factory=time.time)
 
@@ -52,6 +54,8 @@ class Report:
     def summary(self) -> dict:
         return {
             "root": self.root,
+            "project": self.project,
+            "path": self.path,
             "score": self.repo_score,
             "grade": self.repo_grade,
             "files": len(self.files),

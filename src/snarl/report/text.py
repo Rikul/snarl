@@ -73,7 +73,8 @@ def _bold(s: str, color: bool) -> str:
 
 def _summary(report: Report) -> str:
     grades = " ".join(f"{g}:{n}" for g, n in report.grade_counts().items())
-    line = (f"Code health {report.repo_grade} {report.repo_score:g}  ·  "
+    name = report.project or report.root
+    line = (f"{name} code health {report.repo_grade} {report.repo_score:g}  ·  "
             f"{len(report.files)} files  ·  {report.function_count} functions  ·  "
             f"{report.flagged_count} flagged  ·  grades {grades}")
     if report.god_class_count:

@@ -85,3 +85,28 @@ def test_cli_diff_only_analyzes_changed_files(repo):
     data = json.loads(res.output)
     assert [f["path"] for f in data["files"]] == ["b.py"]
     assert data["summary"]["diff_ref"] == "main"
+
+
+def test_project_name_is_repo_name_plus_subfolder(repo):
+    from snarl.cli import project_name
+
+    (repo / "pkg").mkdir()
+    root = git.repo_root(repo)
+    assert project_name(repo, root) == repo.name
+    assert project_name(repo / "pkg", root) == f"{repo.name}/pkg"
+    assert project_name(repo / "a.py", root) == f"{repo.name}/a.py"
+    assert project_name(repo / "pkg", None) == "pkg"
+
+
+def test_report_titles_name_the_project(repo):
+    from click.testing import CliRunner
+
+    from snarl.cli import main
+
+    out = repo / "r.html"
+    CliRunner().invoke(main, [str(repo), "--format", "html", "-o", str(out)])
+    html = out.read_text()
+    assert f"<title>{repo.name} code health</title>" in html
+    assert f"<h1>{repo.name} code health" in html
+    res = CliRunner().invoke(main, [str(repo)])
+    assert res.output.startswith(f"{repo.name} code health ")

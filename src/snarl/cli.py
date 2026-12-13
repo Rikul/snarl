@@ -58,7 +58,20 @@ def build_report(path: Path, *, use_git: bool | None, since: str, diff_ref: str 
 
     score = repo_score(files)
     return Report(root=str(path), files=files, repo_score=score, repo_grade=grade(score),
-                  git=git_on, since=since, diff_ref=diff_ref, skipped=skipped)
+                  git=git_on, since=since, diff_ref=diff_ref, skipped=skipped,
+                  project=project_name(path, root), path=str(path.resolve()))
+
+
+def project_name(path: Path, git_root: Path | None) -> str:
+    """A name for the report: the repo's folder name, plus the subfolder or file analyzed
+    (`snarl/src`); outside git, the analyzed folder's own name."""
+    resolved = path.resolve()
+    if git_root is not None:
+        git_root = git_root.resolve()
+        rel = resolved.relative_to(git_root) if resolved.is_relative_to(git_root) else None
+        if rel is not None:
+            return git_root.name if rel == Path(".") else f"{git_root.name}/{rel.as_posix()}"
+    return resolved.name or str(resolved)
 
 
 @click.command(context_settings={"help_option_names": ["-h", "--help"]})

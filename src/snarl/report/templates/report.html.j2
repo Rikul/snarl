@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Code health: {{ summary.root }}</title>
+<title>{{ summary.project }} code health{% if summary.diff_ref %} (changed vs {{ summary.diff_ref }}){% endif %}</title>
 <style>
   :root {
     --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e4e4df;
@@ -106,9 +106,8 @@
 </head>
 <body>
 <header>
-  <h1>snarl · code health report</h1>
-  <div class="muted">{{ summary.root }} · generated {{ generated }}
-    {% if summary.diff_ref %} · files changed vs {{ summary.diff_ref }}{% endif %}
+  <h1>{{ summary.project }} code health{% if summary.diff_ref %} <span class="muted">· changed vs {{ summary.diff_ref }}</span>{% endif %}</h1>
+  <div class="muted">{{ summary.path }} · generated {{ generated }} by snarl
     {% if summary.git %} · churn since {{ summary.since }}{% endif %}</div>
 </header>
 
@@ -166,7 +165,7 @@
   DATA.files.forEach(f => f.classes.forEach(c => CLASSES.push({...c, path: f.path})));
 
   const state = { tab: "files", filter: "", flagged: false,
-                  sort: { files: ["name", 1], functions: ["score", 1], classes: ["wmc", -1] },
+                  sort: { files: ["score", -1], functions: ["score", 1], classes: ["wmc", -1] },
                   openDirs: new Set(),   // folder keys (see dirKey); all collapsed at first
                   openFiles: new Set(),  // file paths whose functions are shown
                   file: null,            // Functions tab: only this file's functions
