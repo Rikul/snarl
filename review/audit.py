@@ -89,7 +89,16 @@ KEYBOARD_JS = """() => {
     unscopedHeads: [...document.querySelectorAll("th")].filter(t => t.scope !== "col").length,
     noscript: !!document.querySelector("noscript"),
     skippedPanel: !!document.querySelector("details.skipped"),
+    importColumn: !!document.querySelector("th.col-import_count"),
+    commentColumn: !!document.querySelector("th.col-comment_lines"),
   };
+}"""
+
+# The payload holds every function; the first one by score is a name we know is there.
+FIRST_FUNCTION_JS = """() => {
+  const data = JSON.parse(document.getElementById("data").textContent);
+  const fns = data.files.flatMap(f => f.functions);
+  return fns.sort((a, b) => a.score - b.score)[0]?.name || "";
 }"""
 
 
@@ -164,6 +173,48 @@ def audit(url: str, exe: str | None) -> Audit:
                         f"{kb['captions']} captions, {kb['tables']} tables")
                 a.check(kb["label"] != "", "the filter input has a label", kb["label"])
                 a.check(kb["noscript"], "the page has a <noscript> fallback")
+                a.check(kb["importColumn"] and kb["commentColumn"],
+                        "the Files tab shows the import and comment columns")
+
+                try:
+                    # Filtering by a function name must lead to the function, not just its
+                    # file: it is listed first and highlighted (U7).
+                    name = page.evaluate(FIRST_FUNCTION_JS)
+                    page.fill("#filter", name)
+                    page.click("tr.file-row.has-fns")
+                    page.wait_for_selector("tr.detail mark.hit")
+                    first = page.eval_on_selector("tr.detail tbody tr:first-child",
+                                                  "el => el.textContent")
+                    a.check(name in first and page.locator("tr.detail mark.hit").count() > 0,
+                            "a function-name filter highlights and ranks the match", name)
+                except Exception as e:  # noqa: BLE001 - report it, keep auditing
+                    a.check(False, "a function-name filter highlights and ranks the match",
+                            f"{type(e).__name__}: {e}")
+                page.fill("#filter", "")
+
+                # The placeholder and the label follow the tab (U6).
+                page.click('[role="tab"]:has-text("Classes")')
+                placeholder = page.get_attribute("#filter", "placeholder") or ""
+                a.check("class" in placeholder.lower(),
+                        "the filter placeholder matches the tab", placeholder)
+                page.click('[role="tab"]:has-text("Files")')
+
+                # Print: the toolbar, the tabs and the widest columns are dropped, but the
+                # columns a review needs stay (U11).
+                page.emulate_media(media="print")
+                printed = page.evaluate("""() => {
+                  const hidden = sel => {
+                    const el = document.querySelector(sel);
+                    return !el || getComputedStyle(el).display === "none";
+                  };
+                  return {toolbar: hidden(".toolbar"), tabs: hidden(".tabs"),
+                          churn: hidden(".col-churn"), sloc: !hidden(".col-sloc"),
+                          name: !hidden(".col-name")};
+                }""")
+                a.check(all(printed.values()),
+                        "print drops the toolbar, the tabs and the wide columns",
+                        str(printed))
+                page.emulate_media(media="screen")
 
                 # Enter on a focused sort header sorts by it.
                 before = page.eval_on_selector("th[data-sort]", "el => el.getAttribute('aria-sort')")
