@@ -26,7 +26,9 @@ wired into CI unchanged.
 
 ## `shots/`
 
-Screenshots from this pass, taken on the snarl repository itself (38 files):
+Before and after, taken on the snarl repository itself (38 files). The other checks in the
+list above are asserted by `audit.py` rather than eyeballed, so only the two pairs worth
+looking at are kept here:
 
 | File | What it shows |
 |---|---|
@@ -34,7 +36,3 @@ Screenshots from this pass, taken on the snarl repository itself (38 files):
 | `10-after-files-light.png` | C at 4.73:1, B at 4.69:1 |
 | `11-before-mobile.png` | `main` at 390 px: the page is 736 px wide and scrolls sideways |
 | `11-after-mobile.png` | 390 px: the tables scroll inside their own box, the page does not |
-| `12-after-files-dark.png` | dark mode, unchanged palette |
-| `13-after-hotspot-tooltip.png` | the chart tooltip, now positioned in viewport space |
-| `14-after-hotspot-mobile.png` | the chart keeps a 720 px minimum width instead of shrinking to ~4 px labels |
-| `15-after-no-javascript.png` | the `<noscript>` fallback: worst files and the grade distribution |
