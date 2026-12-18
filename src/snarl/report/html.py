@@ -12,6 +12,8 @@ from .. import scoring
 from .common import Report
 from .json_out import build
 
+NOSCRIPT_ROWS = 20  # worst files listed in the <noscript> fallback table
+
 
 def render(report: Report, **_ignored) -> str:
     # Every function goes in, so the page can sort and filter them all.
@@ -23,6 +25,8 @@ def render(report: Report, **_ignored) -> str:
     )
     return template.render(
         summary=data["summary"],
+        # `files` is sorted worst-first, so this is the same ranking the page opens with.
+        top_files=data["files"][:NOSCRIPT_ROWS],
         payload=payload,
         grade_cutoffs=[list(g) for g in scoring.GRADES],
         # Thresholds for the column tooltips, so they always match the scoring.
