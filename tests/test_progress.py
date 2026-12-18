@@ -16,7 +16,7 @@ def jobs_in(tmp_path, count):
 
 def test_progress_rewrites_a_single_line(capsys):
     """A long run gets one line that is rewritten in place, then cleared."""
-    progress = Progress(3)
+    progress = Progress()
     for done in (1, 2, 3):
         progress(done, 3)
     progress.clear()

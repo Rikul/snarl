@@ -35,8 +35,7 @@ def _reason(exc: Exception) -> str:
 class Progress:
     """One rewritten stderr line, for runs long enough that silence is unhelpful."""
 
-    def __init__(self, total: int) -> None:
-        self.total = total
+    def __init__(self) -> None:
         self.width = 0
 
     def __call__(self, done: int, total: int) -> None:
@@ -68,8 +67,8 @@ def build_report(path: Path, *, since: str, langs: set[str] | None,
             warn(f"git could not list files ({_reason(e)}); walking the tree instead")
 
     jobs = discover(path, excludes, langs, git_files)
-    progress = Progress(len(jobs)) if (len(jobs) >= PROGRESS_MIN_FILES
-                                      and sys.stderr.isatty()) else None
+    progress = Progress() if (len(jobs) >= PROGRESS_MIN_FILES
+                              and sys.stderr.isatty()) else None
     try:
         results, skipped = analyze_all(jobs, progress=progress)
     finally:
