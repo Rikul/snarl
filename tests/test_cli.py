@@ -1,8 +1,10 @@
 import json
 import shutil
+from pathlib import Path
 
 from click.testing import CliRunner
 
+from conftest import stderr
 from snarl.cli import main
 
 TANGLED = "def tangled(x):\n    y = 0\n" + "\n".join(
@@ -133,3 +135,84 @@ def test_god_classes_in_text_json_and_html(tmp_path):
 def test_no_god_class_section_when_there_are_none(tmp_path, fixtures_dir):
     res = CliRunner().invoke(main, [str(project(tmp_path, fixtures_dir))])
     assert "God classes" not in res.output and "god class" not in res.output
+
+
+def test_output_directory_that_does_not_exist_is_a_clean_error(tmp_path, fixtures_dir):
+    """Not a traceback: -o is checked before the (possibly slow) analysis runs."""
+    out = tmp_path / "nope" / "r.html"
+    res = CliRunner().invoke(main, [str(project(tmp_path, fixtures_dir)), "--html",
+                                    "-o", str(out)])
+    assert res.exit_code == 1
+    assert "does not exist" in res.output
+    assert "Traceback" not in res.output
+
+
+def test_empty_language_list_is_a_usage_error(tmp_path, fixtures_dir):
+    """`--lang ",,"` names no language: it must not quietly analyze everything."""
+    root = str(project(tmp_path, fixtures_dir))
+    for value in (",,", " , "):
+        res = CliRunner().invoke(main, [root, "--lang", value])
+        assert res.exit_code == 2, res.output
+        assert "no language named" in res.output
+    assert CliRunner().invoke(main, [root, "--lang", "py"]).exit_code == 0
+
+
+def test_summary_counts_are_pluralised(tmp_path):
+    root = tmp_path / "one"
+    root.mkdir()
+    (root / "only.py").write_text("def only():\n    return 1\n")
+    out = CliRunner().invoke(main, [str(root)]).output
+    assert "1 file" in out and "1 files" not in out
+    assert "1 function" in out and "1 functions" not in out
+
+
+def test_empty_analysis_has_no_score(tmp_path):
+    """An empty directory is not an A: there is nothing to grade."""
+    res = CliRunner().invoke(main, [str(tmp_path)])
+    assert res.exit_code == 0
+    assert "code health —" in res.output and "no files analyzed" in res.output
+    assert "A 100" not in res.output
+
+    data = json.loads(CliRunner().invoke(main, [str(tmp_path), "--json"]).output)
+    assert data["summary"]["files"] == 0
+    assert data["summary"]["score"] is None and data["summary"]["grade"] is None
+
+    html = tmp_path / "empty.html"
+    CliRunner().invoke(main, [str(tmp_path), "--html", "-o", str(html)])
+    body = html.read_text()
+    assert "None" not in body.split("<script")[0]  # the cards never print a Python None
+
+
+def test_text_only_flags_warn_with_other_formats(tmp_path, fixtures_dir):
+    root = str(project(tmp_path, fixtures_dir))
+    res = CliRunner().invoke(main, [root, "--html", "-o", str(tmp_path / "r.html"),
+                                    "--top", "5", "--view", "files"])
+    assert "--view, --top are ignored with --html" in stderr(res)
+
+    res = CliRunner().invoke(main, [root, "--json", "--view", "files"])
+    assert "--view is ignored with --json" in stderr(res)
+
+    # --top does limit the JSON, so it is not ignored there.
+    res = CliRunner().invoke(main, [root, "--json", "--top", "3"])
+    assert "ignored" not in stderr(res)
+    assert CliRunner().invoke(main, [root]).exit_code == 0  # text output warns about nothing
+
+
+def test_git_failure_degrades_with_a_warning(tmp_path, fixtures_dir, monkeypatch):
+    """A broken repository must not take the analysis down with it."""
+    from snarl import git as gitmod
+
+    root = project(tmp_path, fixtures_dir)
+
+    def boom(*args, **kwargs):
+        raise gitmod.GitError("fatal: boom")
+
+    monkeypatch.setattr(gitmod, "repo_root", lambda path: Path(root))
+    monkeypatch.setattr(gitmod, "list_files", boom)
+    monkeypatch.setattr(gitmod, "history", boom)
+
+    res = CliRunner().invoke(main, [str(root)])
+    assert res.exit_code == 0, res.output
+    assert "walking the tree instead" in stderr(res)
+    assert "no git history" in stderr(res)
+    assert "Worst files" in res.output and "CHURN" not in res.output

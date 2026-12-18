@@ -111,7 +111,12 @@
 <section class="cards">
   <div class="card">
     <div class="label">Repo health</div>
+    {% if summary.grade %}
     <div class="big g-{{ summary.grade }}">{{ summary.grade }} {{ summary.score }}</div>
+    {% else %}
+    {# Nothing was analyzed: there is no score, and calling that an "A 100" would be a lie. #}
+    <div class="big muted" title="No files to analyze">—</div>
+    {% endif %}
   </div>
   <div class="card"><div class="label">Files</div><div class="big">{{ summary.files }}</div></div>
   <div class="card"><div class="label">Functions</div>

@@ -18,23 +18,78 @@ from .report.common import DEFAULT_TOP, SORTS, Report
 from .scoring import grade, repo_score, score_file
 
 DEFAULT_HTML_OUTPUT = "snarl-report.html"
+PROGRESS_MIN_FILES = 200  # below this, an analysis is quick enough to stay quiet
+
+
+def warn(message: str) -> None:
+    """A non-fatal problem, on stderr so it never mixes into the report itself."""
+    click.echo(f"snarl: {message}", err=True)
+
+
+def _reason(exc: Exception) -> str:
+    """The first line of a git error: the rest is usually advice we word ourselves."""
+    lines = [line.strip() for line in str(exc).splitlines() if line.strip()]
+    return lines[0] if lines else exc.__class__.__name__
+
+
+class Progress:
+    """One rewritten stderr line, for runs long enough that silence is unhelpful."""
+
+    def __init__(self, total: int) -> None:
+        self.total = total
+        self.width = 0
+
+    def __call__(self, done: int, total: int) -> None:
+        line = f"Analyzing {done}/{total} files…"
+        print(f"\r{line}{' ' * max(0, self.width - len(line))}", end="",
+              file=sys.stderr, flush=True)
+        self.width = len(line)
+
+    def clear(self) -> None:
+        if self.width:
+            print(f"\r{' ' * self.width}\r", end="", file=sys.stderr, flush=True)
+            self.width = 0
 
 
 def build_report(path: Path, *, since: str, langs: set[str] | None,
                  excludes: tuple[str, ...]) -> Report:
-    """Analyze `path`. Git (file listing, churn, hotspots) is used when it is in a repo."""
+    """Analyze `path`. Git (file listing, churn, hotspots) is used when it is in a repo.
+
+    A git problem degrades instead of crashing: a failed file listing falls back to walking
+    the tree, and a failed history turns churn and hotspots off. Both say so on stderr.
+    """
     root = gitmod.repo_root(path)
-    git_on = root is not None
 
     git_files = None
-    if git_on and path.is_dir():
-        git_files = gitmod.list_files(root, path)
-    jobs = discover(path, excludes, langs, git_files)
+    if root is not None and path.is_dir():
+        try:
+            git_files = gitmod.list_files(root, path)
+        except gitmod.GitError as e:
+            warn(f"git could not list files ({_reason(e)}); walking the tree instead")
 
-    results, skipped = analyze_all(jobs)
+    jobs = discover(path, excludes, langs, git_files)
+    progress = Progress(len(jobs)) if (len(jobs) >= PROGRESS_MIN_FILES
+                                      and sys.stderr.isatty()) else None
+    try:
+        results, skipped = analyze_all(jobs, progress=progress)
+    finally:
+        if progress is not None:
+            progress.clear()
     apply_duplication(results)
 
-    histories = gitmod.history(root, since) if git_on else {}
+    histories: dict[Path, gitmod.FileHistory] = {}
+    git_on = False
+    if root is not None:
+        try:
+            histories = gitmod.history(root, since)
+        except gitmod.GitError as e:
+            warn(f"no git history ({_reason(e)}); churn and hotspots are off")
+        else:
+            git_on = True
+            if not histories:
+                warn(f"no commits in the last {since!r}: churn and hotspots will be "
+                     "zero (check --since)")
+
     abs_by_rel = {rel: Path(abs_path).resolve() for abs_path, rel, _ in jobs}
     files = []
     for res in results:
@@ -47,7 +102,8 @@ def build_report(path: Path, *, since: str, langs: set[str] | None,
         files.append(score_file(fm))
 
     score = repo_score(files)
-    return Report(root=str(path), files=files, repo_score=score, repo_grade=grade(score),
+    return Report(root=str(path), files=files, repo_score=score,
+                  repo_grade=grade(score) if score is not None else None,
                   git=git_on, since=since, skipped=skipped,
                   project=project_name(path, root), path=str(path.resolve()))
 
@@ -105,10 +161,25 @@ def main(path, as_json, as_html, output, since, lang_csv, excludes, view, sort, 
     except ValueError as e:
         raise click.BadParameter(str(e), param_hint="--lang") from e
 
-    report = build_report(path, since=since, langs=langs, excludes=excludes)
-
+    if output is not None and not output.parent.is_dir():
+        raise click.ClickException(f"directory {output.parent} does not exist")
     if fmt == "html" and output is None:
         output = Path(DEFAULT_HTML_OUTPUT)
+
+    # Say so rather than let a flag quietly do nothing.
+    if fmt == "html":
+        ignored = [flag for flag, given in (("--view", view != "all"),
+                                            ("--sort", sort != "score"),
+                                            ("--top", top != DEFAULT_TOP),
+                                            ("--flagged", flagged_only)) if given]
+        if ignored:
+            verb = "is" if len(ignored) == 1 else "are"
+            warn(f"{', '.join(ignored)} {verb} ignored with --html")
+    elif fmt == "json" and view != "all":
+        warn("--view is ignored with --json")
+
+    report = build_report(path, since=since, langs=langs, excludes=excludes)
+
     stream = sys.stdout if output is None else None
     if fmt == "text":
         rendered = text.render(report, view=view, sort=sort, top=top,
@@ -121,7 +192,10 @@ def main(path, as_json, as_html, output, since, lang_csv, excludes, view, sort, 
     if output is None:
         sys.stdout.write(rendered)
     else:
-        output.write_text(rendered, encoding="utf-8")
+        try:
+            output.write_text(rendered, encoding="utf-8")
+        except OSError as e:
+            raise click.ClickException(f"cannot write {output}: {e.strerror or e}") from e
         click.echo(f"Wrote {output}", err=True)
 
     failures = []
