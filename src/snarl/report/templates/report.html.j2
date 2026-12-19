@@ -223,7 +223,7 @@
   <div class="toolbar">
     <label class="sr-only" for="filter" id="filter-label">Filter the table</label>
     <input type="search" id="filter" placeholder="Filter by path or function name">
-    <label><input type="checkbox" id="flagged"> Flagged only</label>
+    <label><input type="checkbox" id="flagged" checked> Flagged only</label>
     <span id="tree-buttons" hidden>
       <button type="button" id="expand-all">Expand all</button>
       <button type="button" id="collapse-all">Collapse all</button>
@@ -276,7 +276,7 @@
   DATA.files.forEach(f => f.classes.forEach(c => CLASSES.push({...c, path: f.path})));
 
   const FN_PAGE = 2000;  // rows per page on the Functions tab
-  const state = { tab: "files", filter: "", flagged: false, fnLimit: FN_PAGE,
+  const state = { tab: "files", filter: "", flagged: true, fnLimit: FN_PAGE,
                   sort: { files: ["score", 1], functions: ["score", 1], classes: ["wmc", -1] },
                   openDirs: new Set(),   // full paths of open folders; all collapsed at first
                   openFiles: new Set(),  // file paths whose functions are shown
@@ -510,8 +510,8 @@
     return out;
   }
 
-  // While a filter or "flagged only" is on, every folder is open so the matches show.
-  const filtering = () => !!state.filter || state.flagged;
+  // While a text filter is on, every folder is open so the matches show.
+  const filtering = () => !!state.filter;
 
   // Sort keys for folder rows, by Files-tab column.
   const DIR_SORT = {
