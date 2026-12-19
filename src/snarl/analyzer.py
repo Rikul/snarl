@@ -91,18 +91,29 @@ def analyze_file(job: tuple[str, str, str]) -> AnalysisResult | tuple[str, str]:
         return (rel_path, f"error: {type(e).__name__}: {e}")
 
 
-def analyze_all(jobs: list[tuple[str, str, str]]):
-    """Analyze all files. Returns (results, skipped) where skipped is [(path, reason)]."""
+def analyze_all(jobs: list[tuple[str, str, str]], progress=None):
+    """Analyze all files. Returns (results, skipped) where skipped is [(path, reason)].
+
+    `progress(done, total)` is called after each file, for a caller that wants to show one.
+    """
     grammars = {spec_by_name(lang).grammar for _, _, lang in jobs}
     preload_grammars(grammars)
 
-    if len(jobs) < PARALLEL_THRESHOLD:
-        outputs = [analyze_file(j) for j in jobs]
+    total = len(jobs)
+    outputs = []
+    if total < PARALLEL_THRESHOLD:
+        for job in jobs:
+            outputs.append(analyze_file(job))
+            if progress:
+                progress(len(outputs), total)
     else:
         workers = os.cpu_count() or 1
-        chunk = max(1, len(jobs) // (workers * 4))
+        chunk = max(1, total // (workers * 4))
         with ProcessPoolExecutor(max_workers=workers) as pool:
-            outputs = list(pool.map(analyze_file, jobs, chunksize=chunk))
+            for out in pool.map(analyze_file, jobs, chunksize=chunk):
+                outputs.append(out)
+                if progress:
+                    progress(len(outputs), total)
 
     results, skipped = [], []
     for out in outputs:

@@ -97,7 +97,7 @@ snarl --min-score 60 --min-function-score 40
 | `--json`, `--html` | Output JSON or an HTML report instead of text |
 | `-o, --output FILE` | Write to a file (html defaults to `snarl-report.html`) |
 | `--since` | Churn window, anything `git log --since` accepts (default `1 year`) |
-| `--lang` | Comma-separated languages: `py js ts go java c cpp cs rust ruby php kotlin` |
+| `--lang` | Comma-separated languages: `py js ts tsx go java c cpp cs rust ruby php kotlin` (`ts` includes `tsx`) |
 | `--exclude GLOB` | Extra gitignore-style excludes (repeatable) |
 | `--view all\|files\|functions` | Which sections the text output shows |
 | `--sort score\|hotspot\|ccn\|loc` | Ranking used by both sections |
@@ -106,36 +106,63 @@ snarl --min-score 60 --min-function-score 40
 | `--min-score N` | Exit 1 if any file scores below N |
 | `--min-function-score N` | Exit 1 if any function scores below N |
 
-Files are analyzed in parallel, one worker per CPU. Git repositories are listed with
-`git ls-files`, so every `.gitignore` applies. Outside git, the tree is walked and
-`./.gitignore` is applied. Some paths are always skipped: `node_modules`, `vendor`,
-`dist`, `build`, `target`, virtualenvs, `*.min.js` and the like. Binary, minified,
-generated (a `Code generated … DO NOT EDIT` style header) and very large files are
-skipped and counted in the summary.
+Files are analyzed in parallel, one worker per CPU; a run of 200 files or more shows a
+progress line on stderr when it is a terminal (redirected output stays clean). Git
+repositories are listed with `git ls-files`, so every `.gitignore` applies. Outside git, the
+tree is walked and `./.gitignore` is applied. Some paths are always skipped:
+`node_modules`, `vendor`, `dist`, `build`, `target`, virtualenvs, `*.min.js` and the like.
+Binary, minified, generated (a `Code generated … DO NOT EDIT` style header) and very large
+files are skipped and counted in the summary; the HTML report lists them and why.
+
+A git problem never takes the run down: a repository with no commits (or a broken index)
+analyzes without churn, and `snarl` says so on stderr. A `--since` window that holds no
+commits gets a warning too, since git accepts any string as a date and reads a typo as
+"now" — which would otherwise give a report of zeros that looks like real data. Flags that
+the chosen output ignores (`--top` with `--html`, `--view` with `--json`) are reported as
+well rather than silently dropped.
 
 ### Output
 
-- **Text**: a summary line, then the *worst files* (grade, ⚠ flagged-function count, SLOC,
-  functions, max CCN, duplication %, and churn and hotspot with git), then the *worst
-  functions across all files* with `path:line`, then any *god classes*. Grades are colored on a terminal; set
-  `NO_COLOR` to turn that off.
-- **JSON** (`schema_version: 1`): `summary` (with `project`, the repo's name plus the
+- **Text**: a summary line (which names the churn window when git is on), then the *worst
+  files* (grade, ⚠ flagged-function count, SLOC, functions, max CCN, duplication %, and
+  churn and hotspot with git), then any *god classes*, then the *worst functions across all
+  files* with `path:line`. Grades are colored on a terminal; set `NO_COLOR` to turn that off.
+  As the terminal narrows, whole columns are dropped in a fixed order — Why, Churn,
+  Hotspot, Dup %, Max CCN, Fns, SLOC, ⚠ — rather than every column being squeezed, so a
+  path never degrades to `…arl/cli.py`; the Why column shows all of a row's reasons. The
+  summary and the section headings wrap to the terminal width.
+- **JSON** (`schema_version: 2`): `summary` (with `project`, the repo's name plus the
   subfolder analyzed, and the absolute `path`), every file with its metrics, reasons,
   functions and classes, the repo-wide `worst_functions` ranking, and `god_classes`.
+
+Nothing to analyze is not a perfect score: with no files, the text output says
+`code health —` and JSON reports `"score": null`, `"grade": null`. (That is what
+schema version 2 changed: in version 1 both were always set.)
 - **HTML**: a single self-contained page (no network). It has:
-  - summary cards and the grade distribution
+  - summary cards and the grade distribution, both rendered without JavaScript
+  - a collapsible list of the files that were skipped, and why
   - column headers with a tooltip explaining each metric and its thresholds
   - a **Files** tab: the directory tree, folders first, each with totals for the files inside
     it (grade from their SLOC-weighted score). Folders start collapsed: click one to open
     it, or use *Expand all* / *Collapse all*. Click a file to list its functions. Files within
     a folder are sorted by grade, worst first, or by the column clicked. A file's function count links to
-    its functions in the Functions tab
+    its functions in the Functions tab. With git, the table also shows churn, hotspot,
+    authors and the date of the last change, plus imports and comment lines
   - a **Functions** tab: every function in the repo, with a "flagged only" toggle. Each
-    location links back to its file in the Files tab
+    location links back to its file in the Files tab. 2000 rows are shown at a time, with a
+    button for the rest
+  - a search box that filters the current tab, highlights what matched and lists the
+    matching functions first
   - a **Classes** tab: every class with its WMC, methods and SLOC; "flagged only" shows the
     god classes. Locations link to the Files tab too
   - a **Hotspots** tab, with git: churn against health, where bottom right is where to
     refactor first. Hover a dot for its file; click it to open the file in the Files tab
+  - on a phone the tables and the chart scroll inside their own box rather than pushing the
+    page sideways, and the grade colors meet WCAG AA contrast (4.5:1) in both color schemes
+  - keyboard and screen-reader friendly: sortable headers and tree rows are focusable and
+    sort or expand on Enter, the tabs are a real tablist, the row count is announced, and
+    every table has a caption and scoped headers
+  - printing drops the toolbar, the tabs, the chart and the widest columns
 
 ## Metrics
 

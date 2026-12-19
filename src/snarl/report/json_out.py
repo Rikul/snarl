@@ -13,7 +13,9 @@ from .common import (
     worst_functions,
 )
 
-SCHEMA_VERSION = 1
+# 2: summary "score" and "grade" are null when nothing was analyzed (in 1 they were
+# always a number and a letter).
+SCHEMA_VERSION = 2
 
 
 def build(report: Report, sort: str = "score", top: int = DEFAULT_TOP,

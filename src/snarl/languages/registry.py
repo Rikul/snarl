@@ -299,7 +299,7 @@ def resolve_langs(csv: str | None) -> set[str] | None:
 
     `ts` also selects `tsx`, since both are TypeScript.
     """
-    if not csv:
+    if csv is None:
         return None
     out: set[str] = set()
     for part in csv.split(","):
@@ -312,4 +312,8 @@ def resolve_langs(csv: str | None) -> set[str] | None:
         out.add(spec.name)
         if spec.name == "ts":
             out.add("tsx")
+    if not out:
+        # `--lang ",,"` names no language. Returning an empty set would switch filtering
+        # off (an empty set is falsy), silently analyzing everything instead of nothing.
+        raise ValueError(f"no language named in {csv!r} (expected a list like py,ts)")
     return out
