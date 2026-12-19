@@ -38,7 +38,7 @@ def test_json_output(tmp_path, fixtures_dir):
     res = CliRunner().invoke(main, [str(project(tmp_path, fixtures_dir)),
                                     "--json", "--top", "3"])
     data = json.loads(res.output)
-    assert data["schema_version"] == 1
+    assert data["schema_version"] == 2
     assert data["summary"]["files"] == 13
     assert len(data["worst_functions"]) == 3
     assert data["worst_functions"][0]["name"] == "tangled"
@@ -175,6 +175,7 @@ def test_empty_analysis_has_no_score(tmp_path):
 
     data = json.loads(CliRunner().invoke(main, [str(tmp_path), "--json"]).output)
     assert data["summary"]["files"] == 0
+    assert data["schema_version"] == 2  # the version that made score/grade nullable
     assert data["summary"]["score"] is None and data["summary"]["grade"] is None
 
     html = tmp_path / "empty.html"

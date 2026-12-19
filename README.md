@@ -131,12 +131,13 @@ well rather than silently dropped.
   Hotspot, Dup %, Max CCN, Fns, SLOC, ⚠ — rather than every column being squeezed, so a
   path never degrades to `…arl/cli.py`; the Why column shows all of a row's reasons. The
   summary and the section headings wrap to the terminal width.
-- **JSON** (`schema_version: 1`): `summary` (with `project`, the repo's name plus the
+- **JSON** (`schema_version: 2`): `summary` (with `project`, the repo's name plus the
   subfolder analyzed, and the absolute `path`), every file with its metrics, reasons,
   functions and classes, the repo-wide `worst_functions` ranking, and `god_classes`.
 
 Nothing to analyze is not a perfect score: with no files, the text output says
-`code health —` and JSON reports `"score": null`, `"grade": null`.
+`code health —` and JSON reports `"score": null`, `"grade": null`. (That is what
+schema version 2 changed: in version 1 both were always set.)
 - **HTML**: a single self-contained page (no network). It has:
   - summary cards and the grade distribution, both rendered without JavaScript
   - a collapsible list of the files that were skipped, and why

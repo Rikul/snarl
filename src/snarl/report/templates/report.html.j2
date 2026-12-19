@@ -7,15 +7,16 @@
 <style>
   :root {
     --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e4e4df;
-    /* Grade text is 14px bold, so it is not "large text" and WCAG AA wants 4.5:1. B and C
-       are darker than their dark-mode counterparts to clear it on --bg (4.69:1, 4.73:1);
-       A, D and F already passed (4.78:1, 4.83:1, 6.13:1). */
-    --a: #2e7d32; --b: #007b85; --c: #8a6a00; --d: #c2410c; --f: #b71c1c; --accent: #3949ab;
+    /* Grade text is 14px bold, so it is not "large text" and WCAG AA wants 4.5:1. The worst
+       background a grade sits on is a flagged row (9% --f tint) inside a detail table on --bg
+       (#f1e3e1); every grade clears 4.6:1 there (A 4.62, B 4.62, C 4.61, D 4.62, F 5.26). */
+    --a: #2b742e; --b: #00717a; --c: #7f6200; --d: #b53d0b; --f: #b71c1c; --accent: #3949ab;
   }
   @media (prefers-color-scheme: dark) {
     :root {
+      /* Same check on flagged rows here: F is the lowest, 4.62:1 on a tinted --panel row. */
       --bg: #161615; --panel: #1f1f1d; --text: #ececea; --muted: #9a9a94; --line: #34342f;
-      --a: #66bb6a; --b: #4dd0e1; --c: #ffd54f; --d: #ff8a50; --f: #ef5350; --accent: #8c9eff;
+      --a: #66bb6a; --b: #4dd0e1; --c: #ffd54f; --d: #ff8a50; --f: #f0615e; --accent: #8c9eff;
     }
   }
   * { box-sizing: border-box; }
@@ -135,9 +136,13 @@
   @media print {
     @page { margin: 12mm; }
     header, .tabs, .toolbar, #hotspot, .caret, .hs-tip, .skipped { display: none; }
-    /* Paper is narrower than a screen: print the columns a review needs, not all fifteen. */
+    /* Paper is narrower than a screen: print the columns a review needs, not all of them.
+       Files keep score, path and size; functions keep score, name, location, CCN, cognitive,
+       nesting and SLOC. (name and sloc stay: the classes table shares those classes.) */
     .col-hotspot, .col-churn, .col-duplication, .col-max_ccn, .col-authors, .col-changed,
-    .col-import_count, .col-comment_lines, .col-files, .col-lang { display: none; }
+    .col-import_count, .col-comment_lines, .col-files, .col-lang,
+    .col-params, .col-exits, .col-condition_ops, .col-fan_out, .col-unreachable,
+    .col-file_grade { display: none; }
     body { background: #fff; color: #000; font-size: 11px; }
     .cards { padding: 0 0 8px; }
     .card { border-color: #999; }
@@ -275,6 +280,7 @@
                   sort: { files: ["score", 1], functions: ["score", 1], classes: ["wmc", -1] },
                   openDirs: new Set(),   // full paths of open folders; all collapsed at first
                   openFiles: new Set(),  // file paths whose functions are shown
+                  closedFiles: new Set(), // auto-opened by the filter, then closed by hand
                   file: null,            // Functions tab: only this file's functions
                   target: null };        // Files tab: the file a "show in files" link went to
 
@@ -533,9 +539,14 @@
     });
     for (const f of files)
       out.push({ ...f, name: f.path.split("/").pop(), fns: f.functions.length, depth,
-                 open: state.openFiles.has(f.path) });
+                 open: fileOpen(f) });
     return out;
   }
+
+  // While the filter matches a function name, its file opens by itself so the match is in
+  // view; closing one by hand is remembered until the filter changes.
+  const autoOpen = f => !!state.filter && f.functions.some(fn => matches(fn.name));
+  const fileOpen = f => autoOpen(f) ? !state.closedFiles.has(f.path) : state.openFiles.has(f.path);
 
   function fnTable(fns) {
     if (!fns.length) return '<div class="empty">No functions.</div>';
@@ -600,7 +611,7 @@
       document.getElementById("flagged").checked = false;
     }
     dirPaths([f]).forEach(k => state.openDirs.add(k));
-    state.openFiles.add(path);
+    state.openFiles.add(path); state.closedFiles.delete(path);
     state.target = path;
     state.tab = "files";
     render();
@@ -847,7 +858,9 @@
     tabs[next].focus();
   });
   document.getElementById("filter").addEventListener("input", e => {
-    state.filter = e.target.value.trim().toLowerCase(); render();
+    const filter = e.target.value.trim().toLowerCase();
+    if (filter !== state.filter) state.closedFiles.clear();
+    state.filter = filter; render();
   });
   document.getElementById("flagged").addEventListener("change", e => {
     state.flagged = e.target.checked; render();
@@ -864,7 +877,9 @@
     dirPaths(visibleFiles()).forEach(k => state.openDirs.add(k)); render();
   });
   document.getElementById("collapse-all").addEventListener("click", () => {
-    state.openDirs.clear(); state.openFiles.clear(); render();
+    state.openDirs.clear(); state.openFiles.clear();
+    visibleFiles().filter(autoOpen).forEach(f => state.closedFiles.add(f.path));
+    render();
   });
   document.getElementById("file-chip").addEventListener("click", e => {
     if (e.target.closest("#clear-file")) { state.file = null; render(); }
@@ -879,7 +894,18 @@
   });
   const toggle = (set, key) => set.has(key) ? set.delete(key) : set.add(key);
   document.getElementById("view").addEventListener("click", e => {
-    if (e.target.closest("#more-fns")) { state.fnLimit += FN_PAGE; render(); return; }
+    if (e.target.closest("#more-fns")) {
+      // The button is redrawn: keep focus on the new one, or on the table once it is gone.
+      state.fnLimit += FN_PAGE; render();
+      const more = document.getElementById("more-fns");
+      if (more) more.focus();
+      else {
+        const box = document.querySelector("#view .scroll");
+        box?.setAttribute("tabindex", "-1");
+        box?.focus({ preventScroll: true });
+      }
+      return;
+    }
     const toFns = e.target.closest("a[data-goto-fns]");
     if (toFns) {
       e.preventDefault();
@@ -909,8 +935,9 @@
       return;
     }
     const fileRow = e.target.closest("tr.file-row");
-    if (fileRow && DATA.files.find(f => f.path === fileRow.dataset.path)?.functions.length) {
-      toggle(state.openFiles, fileRow.dataset.path); render();
+    const file = fileRow && DATA.files.find(f => f.path === fileRow.dataset.path);
+    if (file?.functions.length) {
+      toggle(autoOpen(file) ? state.closedFiles : state.openFiles, file.path); render();
     }
   });
   render();
