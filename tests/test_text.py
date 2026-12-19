@@ -102,3 +102,11 @@ def test_empty_report_says_so(tmp_path, monkeypatch):
     assert "code health —" in out and "no files analyzed" in out
     assert "A 100" not in out
     assert "(no files)" in out and "(no functions)" in out
+
+
+def test_long_unbroken_token_wraps_to_terminal_width(tmp_path, monkeypatch):
+    root = tmp_path / ("very_long_project_name_" * 3)
+    root.mkdir()
+    (root / "a.py").write_text("x = 1\n")
+    report = build_report(root, since="1 year", langs=None, excludes=())
+    assert fits(render_at(monkeypatch, report, 30), 30)

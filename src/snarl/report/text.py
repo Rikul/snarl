@@ -42,10 +42,10 @@ def _count(n: int, noun: str, plural: str | None = None) -> str:
 
 
 def _wrap(text: str, width: int | None) -> list[str]:
-    """Break a line of prose at spaces. Long words are left whole, so nothing is mangled."""
+    """Break a line of prose at spaces, splitting only tokens wider than the terminal."""
     if not width or len(text) <= width:
         return [text]
-    return textwrap.wrap(text, width, break_long_words=False, break_on_hyphens=False) or [text]
+    return textwrap.wrap(text, width, break_long_words=True, break_on_hyphens=False) or [text]
 
 
 def _truncate(s: str, width: int, cut_left: bool) -> str:

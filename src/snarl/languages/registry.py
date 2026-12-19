@@ -299,7 +299,7 @@ def resolve_langs(csv: str | None) -> set[str] | None:
 
     `ts` also selects `tsx`, since both are TypeScript.
     """
-    if not csv:
+    if csv is None:
         return None
     out: set[str] = set()
     for part in csv.split(","):

@@ -103,7 +103,8 @@
                  margin-right: 4px; vertical-align: -1px; }
   .hs-tip { position: fixed; pointer-events: none; background: var(--panel);
             border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px;
-            font-size: 12px; box-shadow: 0 2px 8px rgb(0 0 0 / .15); white-space: nowrap; }
+            font-size: 12px; box-shadow: 0 2px 8px rgb(0 0 0 / .15);
+            max-width: calc(100vw - 16px); overflow-wrap: anywhere; }
   .empty { padding: 18px; color: var(--muted); }
   .empty button, #more-fns { padding: 5px 10px; border: 1px solid var(--line);
              border-radius: 6px; background: var(--panel); color: var(--text);
@@ -205,13 +206,13 @@
 <main>
   <div class="tabs" role="tablist" aria-label="Report sections">
     <button data-tab="files" id="tab-files" role="tab" aria-controls="view"
-            aria-selected="true" class="active">Files</button>
+            aria-selected="true" tabindex="0" class="active">Files</button>
     <button data-tab="functions" id="tab-functions" role="tab" aria-controls="view"
-            aria-selected="false">Functions</button>
+            aria-selected="false" tabindex="-1">Functions</button>
     <button data-tab="classes" id="tab-classes" role="tab" aria-controls="view"
-            aria-selected="false">Classes</button>
+            aria-selected="false" tabindex="-1">Classes</button>
     {% if summary.git %}<button data-tab="hotspots" id="tab-hotspots" role="tab"
-            aria-controls="view" aria-selected="false">Hotspots</button>{% endif %}
+            aria-controls="view" aria-selected="false" tabindex="-1">Hotspots</button>{% endif %}
   </div>
 
   <div class="toolbar">
@@ -296,8 +297,8 @@
     return render(s.slice(0, i)) + `<mark class="hit">${render(s.slice(i, i + n))}</mark>` +
            render(s.slice(i + n));
   };
-  const fileLink = (path, line) =>
-    `<a href="#" class="jump" data-goto-file="${esc(path)}" title="Show in the Files tab">${brk(`${path}:${line}`)}</a>`;
+  const fileLink = (path, line, label = brk(`${path}:${line}`)) =>
+    `<a href="#" class="jump" data-goto-file="${esc(path)}" title="Show in the Files tab">${label}</a>`;
 
   // Files tab columns: [key, label, render(row), css class, sort key(file)]. A row is a
   // file, or a folder ({dir: true, ...} with totals over the files shown inside it).
@@ -382,7 +383,7 @@
   const FN_COLS = [
     ["score", "Grade", fn => grade(fn.grade, fn.score), "", fn => fn.score],
     ["name", "Function", fn => hi(fn.name, brk), "path", fn => fn.name],
-    ["location", "Location", fn => hi(fn.path, p => fileLink(p, fn.start_line)), "path", fn => fn.path + ":" + String(fn.start_line).padStart(7, "0")],
+    ["location", "Location", fn => fileLink(fn.path, fn.start_line, hi(fn.path, brk) + `:${fn.start_line}`), "path", fn => fn.path + ":" + String(fn.start_line).padStart(7, "0")],
     ["ccn", "CCN", fn => scored(fn.ccn, RULES.function.ccn), "num", fn => fn.ccn],
     ["cognitive", "Cognitive", fn => scored(fn.cognitive, RULES.function.cognitive), "num", fn => fn.cognitive],
     ["nesting", "Nesting", fn => scored(fn.nesting, RULES.function.nesting), "num", fn => fn.nesting],
@@ -798,11 +799,25 @@
       const on = b.dataset.tab === state.tab;
       b.classList.toggle("active", on);
       b.setAttribute("aria-selected", String(on));
+      b.tabIndex = on ? 0 : -1;
     });
-    const view = { files: renderFiles, functions: renderFunctions, classes: renderClasses, hotspots: renderHotspots }[state.tab];
     const panel = document.getElementById("view");
+    const active = panel.contains(document.activeElement) ? document.activeElement : null;
+    const focusKey = active ? (
+      active.matches("th[data-sort]") ? ["th[data-sort]", "data-table", active.dataset.table, "data-sort", active.dataset.sort]
+      : active.matches("tr.file-row[data-path]") ? ["tr.file-row[data-path]", "data-path", active.dataset.path]
+      : active.matches("tr.dir-row[data-chain]") ? ["tr.dir-row[data-chain]", "data-chain", active.dataset.chain]
+      : null
+    ) : null;
+    const view = { files: renderFiles, functions: renderFunctions, classes: renderClasses, hotspots: renderHotspots }[state.tab];
     panel.innerHTML = view();
     panel.setAttribute("aria-labelledby", `tab-${state.tab}`);
+    if (focusKey) {
+      const [sel, attr, val, attr2, val2] = focusKey;
+      const target = Array.from(panel.querySelectorAll(sel)).find(el =>
+        el.getAttribute(attr) === val && (!attr2 || el.getAttribute(attr2) === val2));
+      target?.focus();
+    }
     const filter = document.getElementById("filter");
     filter.placeholder = FILTER_HELP[state.tab] || FILTER_HELP.files;
     document.getElementById("filter-label").textContent = filter.placeholder;
@@ -815,6 +830,21 @@
   document.querySelector(".tabs").addEventListener("click", e => {
     const tab = e.target.closest("button")?.dataset.tab;
     if (tab) { state.tab = tab; render(); }
+  });
+  document.querySelector(".tabs").addEventListener("keydown", e => {
+    const tabs = Array.from(e.currentTarget.querySelectorAll('[role="tab"]'));
+    const idx = tabs.indexOf(e.target);
+    if (idx < 0) return;
+    let next = -1;
+    if (e.key === "ArrowRight") next = (idx + 1) % tabs.length;
+    else if (e.key === "ArrowLeft") next = (idx - 1 + tabs.length) % tabs.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = tabs.length - 1;
+    if (next < 0) return;
+    e.preventDefault();
+    state.tab = tabs[next].dataset.tab;
+    render();
+    tabs[next].focus();
   });
   document.getElementById("filter").addEventListener("input", e => {
     state.filter = e.target.value.trim().toLowerCase(); render();
@@ -843,7 +873,7 @@
   document.getElementById("view").addEventListener("keydown", e => {
     if (e.key !== "Enter" && e.key !== " ") return;
     const el = e.target.closest("th[data-sort], tr.dir-row, tr.file-row");
-    if (!el) return;
+    if (!el || (e.target !== el && e.target.closest("a, button, input"))) return;
     e.preventDefault();
     el.click();
   });

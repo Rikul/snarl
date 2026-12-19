@@ -150,7 +150,7 @@ def test_output_directory_that_does_not_exist_is_a_clean_error(tmp_path, fixture
 def test_empty_language_list_is_a_usage_error(tmp_path, fixtures_dir):
     """`--lang ",,"` names no language: it must not quietly analyze everything."""
     root = str(project(tmp_path, fixtures_dir))
-    for value in (",,", " , "):
+    for value in ("", ",,", " , "):
         res = CliRunner().invoke(main, [root, "--lang", value])
         assert res.exit_code == 2, res.output
         assert "no language named" in res.output
