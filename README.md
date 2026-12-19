@@ -149,12 +149,14 @@ schema version 2 changed: in version 1 both were always set.)
   - summary cards and the grade distribution, both rendered without JavaScript
   - a collapsible list of the files that were skipped, and why
   - column headers with a tooltip explaining each metric and its thresholds
-  - a **Files** tab: the directory tree, folders first, each with totals for the files inside
-    it (grade from their SLOC-weighted score). Folders start collapsed: click one to open
-    it, or use *Expand all* / *Collapse all*. Click a file to list its functions. Files within
-    a folder are sorted by grade, worst first, or by the column clicked. A file's function count links to
+  - a **Files** tab: the directory tree, folders first, showing each folder's flagged
+    function and flagged file counts instead of a folder grade or total file count (sorted
+    by flagged files + flagged functions, most first, under the default sort). Folders start
+    collapsed: click one to open it, or use *Expand all* / *Collapse all*. Click a file to
+    list its functions. Files within a folder are sorted by grade, worst first, or by the
+    column clicked. A file's function count links to
     its functions in the Functions tab. With git, the table also shows churn, hotspot,
-    authors and the date of the last change, plus imports and comment lines
+    and the date of the last change, plus imports and comment density %
   - a **Functions** tab: every function in the repo, with a "flagged only" toggle. Each
     location links back to its file in the Files tab. 2000 rows are shown at a time, with a
     button for the rest
