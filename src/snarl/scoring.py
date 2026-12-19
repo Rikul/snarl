@@ -151,8 +151,9 @@ def score_file(fm: FileMetrics) -> FileMetrics:
     return fm
 
 
-def repo_score(files: list[FileMetrics]) -> float:
-    weights = [max(f.sloc, 1) for f in files]
+def repo_score(files: list[FileMetrics]) -> float | None:
+    """SLOC-weighted mean of the file scores, or None when there is nothing to score."""
     if not files:
-        return 100.0
+        return None
+    weights = [max(f.sloc, 1) for f in files]
     return round(sum(f.score * w for f, w in zip(files, weights, strict=True)) / sum(weights), 1)

@@ -7,12 +7,16 @@
 <style>
   :root {
     --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e4e4df;
-    --a: #2e7d32; --b: #00838f; --c: #b88a00; --d: #c2410c; --f: #b71c1c; --accent: #3949ab;
+    /* Grade text is 14px bold, so it is not "large text" and WCAG AA wants 4.5:1. The worst
+       background a grade sits on is a flagged row (9% --f tint) inside a detail table on --bg
+       (#f1e3e1); every grade clears 4.6:1 there (A 4.62, B 4.62, C 4.61, D 4.62, F 5.26). */
+    --a: #2b742e; --b: #00717a; --c: #7f6200; --d: #b53d0b; --f: #b71c1c; --accent: #3949ab;
   }
   @media (prefers-color-scheme: dark) {
     :root {
+      /* Same check on flagged rows here: F is the lowest, 4.62:1 on a tinted --panel row. */
       --bg: #161615; --panel: #1f1f1d; --text: #ececea; --muted: #9a9a94; --line: #34342f;
-      --a: #66bb6a; --b: #4dd0e1; --c: #ffd54f; --d: #ff8a50; --f: #ef5350; --accent: #8c9eff;
+      --a: #66bb6a; --b: #4dd0e1; --c: #ffd54f; --d: #ff8a50; --f: #f0615e; --accent: #8c9eff;
     }
   }
   * { box-sizing: border-box; }
@@ -81,7 +85,10 @@
   .filechip button { border: 0; padding: 0 6px; background: none; color: var(--muted); }
   tr.is-flagged td { background: color-mix(in srgb, var(--f) 9%, transparent); }
   #hotspot { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
-             margin-top: 12px; padding: 8px; }
+             margin-top: 12px; padding: 8px; overflow-x: auto; }
+  /* Below this the whole chart scales down with the viewport and the axis labels become
+     unreadable: keep a floor and let the box scroll instead. */
+  #hotspot svg { min-width: 720px; display: block; }
   #hotspot svg text { fill: var(--muted); font-size: 11px; }
   #hotspot svg text.label { fill: var(--text); font-size: 12px; }
   #hotspot .grid { stroke: var(--line); }
@@ -95,23 +102,76 @@
   .hs-legend { display: inline-flex; gap: 10px; align-items: center; color: var(--muted); }
   .hs-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%;
                  margin-right: 4px; vertical-align: -1px; }
-  .hs-tip { position: absolute; pointer-events: none; background: var(--panel);
+  .hs-tip { position: fixed; pointer-events: none; background: var(--panel);
             border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px;
-            font-size: 12px; box-shadow: 0 2px 8px rgb(0 0 0 / .15); white-space: nowrap; }
+            font-size: 12px; box-shadow: 0 2px 8px rgb(0 0 0 / .15);
+            max-width: calc(100vw - 16px); overflow-wrap: anywhere; }
   .empty { padding: 18px; color: var(--muted); }
+  .empty button, #more-fns { padding: 5px 10px; border: 1px solid var(--line);
+             border-radius: 6px; background: var(--panel); color: var(--text);
+             cursor: pointer; font: inherit; }
+  /* Visible to screen readers only: table captions and the search box's label. */
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+             overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+  /* A wide table scrolls inside its own box instead of pushing the page sideways. */
+  .scroll { overflow-x: auto; }
+  mark.hit { background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit;
+             border-radius: 2px; }
+  tr.dir-row:focus-visible, tr.file-row:focus-visible { outline: 2px solid var(--accent);
+             outline-offset: -2px; }
+  .skipped { margin: 0 28px 12px; padding: 10px 14px; font-size: 12.5px;
+             background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  .skipped summary { cursor: pointer; }
+  .skipped ul { margin: 8px 0 0; padding-left: 20px; }
+  .skipped code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+  @media (max-width: 640px) {
+    header, .cards, main { padding-left: 12px; padding-right: 12px; }
+    .skipped { margin-left: 12px; margin-right: 12px; }
+    .card { min-width: 104px; padding: 10px 12px; }
+    .toolbar input[type=search] { min-width: 0; flex: 1 1 100%; }
+    .tabs { overflow-x: auto; }
+  }
+
+  @media print {
+    @page { margin: 12mm; }
+    header, .tabs, .toolbar, #hotspot, .caret, .hs-tip, .skipped { display: none; }
+    /* Paper is narrower than a screen: print the columns a review needs, not all of them.
+       Files keep score, path and size; functions keep score, name, location, CCN, cognitive,
+       nesting and SLOC. (name and sloc stay: the classes table shares those classes.) */
+    .col-hotspot, .col-churn, .col-duplication, .col-max_ccn, .col-authors, .col-changed,
+    .col-import_count, .col-comment_lines, .col-files, .col-lang,
+    .col-params, .col-exits, .col-condition_ops, .col-fan_out, .col-unreachable,
+    .col-file_grade { display: none; }
+    body { background: #fff; color: #000; font-size: 11px; }
+    .cards { padding: 0 0 8px; }
+    .card { border-color: #999; }
+    main { padding: 0; }
+    table, th, td { border-color: #999; }
+    th { position: static; }
+    tr { break-inside: avoid; }
+    .scroll { overflow: visible; }
+    a.jump { color: inherit; text-decoration: none; }
+  }
 </style>
 </head>
 <body>
 <header>
   <h1>{{ summary.project }} code health</h1>
   <div class="muted">{{ summary.path }} · generated {{ generated }} by snarl
-    {% if summary.git %} · churn since {{ summary.since }}{% endif %}</div>
+    {% if summary.git %} · churn since {{ summary.since }}{% endif %}
+    {% if summary.skipped %} · {{ summary.skipped|length }} skipped{% endif %}</div>
 </header>
 
 <section class="cards">
   <div class="card">
     <div class="label">Repo health</div>
+    {% if summary.grade %}
     <div class="big g-{{ summary.grade }}">{{ summary.grade }} {{ summary.score }}</div>
+    {% else %}
+    {# Nothing was analyzed: there is no score, and calling that an "A 100" would be a lie. #}
+    <div class="big muted" title="No files to analyze">—</div>
+    {% endif %}
   </div>
   <div class="card"><div class="label">Files</div><div class="big">{{ summary.files }}</div></div>
   <div class="card"><div class="label">Functions</div>
@@ -123,20 +183,45 @@
   <div class="card"><div class="label">Source lines</div><div class="big">{{ summary.sloc }}</div></div>
   <div class="card">
     <div class="label">File grades</div>
-    <div class="dist" id="dist"></div>
-    <div class="legend" id="legend"></div>
+    {% set graded = summary.files or 1 %}
+    <div class="dist">
+      {% for g, n in summary.grades.items() %}<span class="bg-{{ g }}"
+        style="width:{{ 100 * n / graded }}%" title="{{ g }}: {{ n }}"></span>{% endfor %}
+    </div>
+    <div class="legend">
+      {% for g, n in summary.grades.items() %}<span class="g-{{ g }}">{{ g }} {{ n }}</span>{% endfor %}
+    </div>
   </div>
 </section>
 
+{% if summary.skipped %}
+{% set skipped = summary.skipped|sort(attribute="reason") %}
+<details class="skipped">
+  <summary>{% if skipped|length == 1 %}1 file was skipped and is not in this report
+    {% else %}{{ skipped|length }} files were skipped and are not in this report{% endif %}
+    ({{ skipped|map(attribute="reason")|unique|join(", ") }})</summary>
+  <ul>
+    {% for item in skipped %}
+    <li><code>{{ item.path }}</code> — {{ item.reason }}</li>
+    {% endfor %}
+  </ul>
+</details>
+{% endif %}
+
 <main>
-  <div class="tabs">
-    <button data-tab="files" class="active">Files</button>
-    <button data-tab="functions">Functions</button>
-    <button data-tab="classes">Classes</button>
-    {% if summary.git %}<button data-tab="hotspots">Hotspots</button>{% endif %}
+  <div class="tabs" role="tablist" aria-label="Report sections">
+    <button data-tab="files" id="tab-files" role="tab" aria-controls="view"
+            aria-selected="true" tabindex="0" class="active">Files</button>
+    <button data-tab="functions" id="tab-functions" role="tab" aria-controls="view"
+            aria-selected="false" tabindex="-1">Functions</button>
+    <button data-tab="classes" id="tab-classes" role="tab" aria-controls="view"
+            aria-selected="false" tabindex="-1">Classes</button>
+    {% if summary.git %}<button data-tab="hotspots" id="tab-hotspots" role="tab"
+            aria-controls="view" aria-selected="false" tabindex="-1">Hotspots</button>{% endif %}
   </div>
 
   <div class="toolbar">
+    <label class="sr-only" for="filter" id="filter-label">Filter the table</label>
     <input type="search" id="filter" placeholder="Filter by path or function name">
     <label><input type="checkbox" id="flagged"> Flagged only</label>
     <span id="tree-buttons" hidden>
@@ -144,10 +229,39 @@
       <button type="button" id="collapse-all">Collapse all</button>
     </span>
     <span class="filechip" id="file-chip" hidden></span>
-    <span class="muted" id="count"></span>
+    <span class="muted" id="count" role="status" aria-live="polite"></span>
   </div>
 
-  <div id="view"></div>
+  <div id="view" role="tabpanel" tabindex="-1" aria-labelledby="tab-files"></div>
+  <div class="hs-tip" id="hs-tip" hidden></div>
+  <noscript>
+    <div class="empty">
+      Sorting, filtering and the chart need JavaScript. Without it the worst files are
+      listed below, and the whole report is in the JSON payload at the end of this page.
+    </div>
+    <div class="scroll">
+      <table>
+        <caption class="sr-only">The {{ top_files|length }} worst files by score</caption>
+        <thead>
+          <tr>
+            <th scope="col">Grade</th><th scope="col">Path</th><th scope="col">Lang</th>
+            <th scope="col" class="num">SLOC</th><th scope="col" class="num">⚠</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for f in top_files %}
+          <tr>
+            <td class="g-{{ f.grade }}">{{ f.grade }} {{ f.score }}</td>
+            <td class="path">{{ f.path }}</td>
+            <td>{{ f.lang }}</td>
+            <td class="num">{{ f.sloc }}</td>
+            <td class="num">{% if f.flagged_functions %}⚠{{ f.flagged_functions }}{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </noscript>
 </main>
 
 <script id="data" type="application/json">{{ payload | safe }}</script>
@@ -161,13 +275,16 @@
   const CLASSES = [];
   DATA.files.forEach(f => f.classes.forEach(c => CLASSES.push({...c, path: f.path})));
 
-  const state = { tab: "files", filter: "", flagged: false,
+  const FN_PAGE = 2000;  // rows per page on the Functions tab
+  const state = { tab: "files", filter: "", flagged: false, fnLimit: FN_PAGE,
                   sort: { files: ["score", 1], functions: ["score", 1], classes: ["wmc", -1] },
                   openDirs: new Set(),   // full paths of open folders; all collapsed at first
                   openFiles: new Set(),  // file paths whose functions are shown
+                  closedFiles: new Set(), // auto-opened by the filter, then closed by hand
                   file: null,            // Functions tab: only this file's functions
                   target: null };        // Files tab: the file a "show in files" link went to
 
+  const day = ts => ts ? new Date(ts * 1000).toISOString().slice(0, 10) : "";
   const esc = s => String(s ?? "").replace(/[&<>"']/g,
     c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
   const grade = (g, s) => `<span class="grade g-${g}">${g} ${Number(s).toFixed(1)}</span>`;
@@ -177,16 +294,17 @@
   // Names and paths may wrap only between words: after a separator (src/<wbr>app.<wbr>py,
   // get_<wbr>rows) or before a capital in camelCase (Chat<wbr>Model), never mid-word.
   const brk = text => esc(text).replace(/([/.:_-])/g, "$1<wbr>").replace(/([a-z0-9])(?=[A-Z])/g, "$1<wbr>");
-  const fileLink = (path, line) =>
-    `<a href="#" class="jump" data-goto-file="${esc(path)}" title="Show in the Files tab">${brk(`${path}:${line}`)}</a>`;
-
-  // Grade distribution card.
-  const total = Math.max(1, S.files);
-  document.getElementById("dist").innerHTML = Object.entries(S.grades)
-    .map(([g, n]) => `<span class="bg-${g}" style="width:${100 * n / total}%" title="${g}: ${n}"></span>`)
-    .join("");
-  document.getElementById("legend").innerHTML = Object.entries(S.grades)
-    .map(([g, n]) => `<span class="g-${g}">${g} ${n}</span>`).join("");
+  // Mark what the filter matched, so a name found by a function search is visible as one.
+  const hi = (text, render = esc) => {
+    const s = String(text ?? "");
+    const i = state.filter ? s.toLowerCase().indexOf(state.filter) : -1;
+    if (i < 0) return render(s);
+    const n = state.filter.length;
+    return render(s.slice(0, i)) + `<mark class="hit">${render(s.slice(i, i + n))}</mark>` +
+           render(s.slice(i + n));
+  };
+  const fileLink = (path, line, label = brk(`${path}:${line}`)) =>
+    `<a href="#" class="jump" data-goto-file="${esc(path)}" title="Show in the Files tab">${label}</a>`;
 
   // Files tab columns: [key, label, render(row), css class, sort key(file)]. A row is a
   // file, or a folder ({dir: true, ...} with totals over the files shown inside it).
@@ -212,6 +330,10 @@
       duplication: "Percent of lines in a run of 6+ significant lines that also appears elsewhere (this file or another)." + filer("duplication") + " Not scored for files without functions.",
       churn: `Commits touching the file in the window (since ${S.since || "-"}). A folder's is the sum of its files'.`,
       hotspot: "churn × (100 − score): high when an unhealthy file changes often. Refactor these first.",
+      authors: "Distinct commit authors for the file in the window. A file with many authors is often a file with many opinions.",
+      changed: "Date of the file's last commit in the window. Files nobody has touched in a while are rarely the ones breaking.",
+      import_count: "Import statements in the file: a rough measure of how much it depends on the rest of the codebase.",
+      comment_lines: "Comment and docstring lines. Comments are excluded from SLOC, so this is how much prose is in the file.",
     },
     functions: {
       score: "Health score, 0-100: 100 minus the weighted penalties of its metrics. " + GRADE_HELP,
@@ -257,13 +379,17 @@
     ["max_ccn", "Max CCN", r => r.max_ccn, "num", f => f.max_ccn],
     // Duplication is not scored for files without functions (data files).
     ["duplication", "Dup %", r => r.dir ? "" : r.fns ? scored(r.duplication, RULES.file.duplication) : r.duplication, "num", f => f.duplication],
+    ["import_count", "Imports", r => r.dir ? "" : r.import_count, "num", f => f.import_count],
+    ["comment_lines", "Comments", r => r.dir ? "" : r.comment_lines, "num", f => f.comment_lines],
     ...(GIT ? [["churn", "Churn", r => r.churn ?? 0, "num", f => f.churn ?? 0],
-               ["hotspot", "Hotspot", r => r.dir ? "" : r.hotspot ?? 0, "num", f => f.hotspot ?? 0]] : []),
+               ["hotspot", "Hotspot", r => r.dir ? "" : r.hotspot ?? 0, "num", f => f.hotspot ?? 0],
+               ["authors", "Authors", r => r.dir ? "" : r.authors ?? "", "num", f => f.authors ?? 0],
+               ["changed", "Changed", r => r.dir ? "" : day(r.last_modified), "", f => f.last_modified ?? 0]] : []),
   ];
   const FN_COLS = [
     ["score", "Grade", fn => grade(fn.grade, fn.score), "", fn => fn.score],
-    ["name", "Function", fn => brk(fn.name), "path", fn => fn.name],
-    ["location", "Location", fn => fileLink(fn.path, fn.start_line), "path", fn => fn.path + ":" + String(fn.start_line).padStart(7, "0")],
+    ["name", "Function", fn => hi(fn.name, brk), "path", fn => fn.name],
+    ["location", "Location", fn => fileLink(fn.path, fn.start_line, hi(fn.path, brk) + `:${fn.start_line}`), "path", fn => fn.path + ":" + String(fn.start_line).padStart(7, "0")],
     ["ccn", "CCN", fn => scored(fn.ccn, RULES.function.ccn), "num", fn => fn.ccn],
     ["cognitive", "Cognitive", fn => scored(fn.cognitive, RULES.function.cognitive), "num", fn => fn.cognitive],
     ["nesting", "Nesting", fn => scored(fn.nesting, RULES.function.nesting), "num", fn => fn.nesting],
@@ -299,9 +425,19 @@
   function header(cols, sortState, tab) {
     return "<tr>" + cols.map(([key, label, , cls]) => {
       const on = sortState[0] === key;
-      return `<th class="${cls} ${on ? "sorted" : ""} ${on && sortState[1] < 0 ? "desc" : ""}"
+      // tabindex + aria-sort: a header is a control here, so it has to be reachable and
+      // announced as sorted without a mouse.
+      return `<th class="col-${key} ${cls} ${on ? "sorted" : ""} ${on && sortState[1] < 0 ? "desc" : ""}"
+                  scope="col" tabindex="0" aria-sort="${on ? (sortState[1] < 0 ? "descending" : "ascending") : "none"}"
                   data-sort="${key}" data-table="${tab}" title="${help(tab, key)}">${label}</th>`;
     }).join("") + "</tr>";
+  }
+
+  // A table never widens the page: it scrolls inside its own box.
+  function tableBox(caption, head, body, cls = "") {
+    return `<div class="scroll"><table${cls ? ` class="${cls}"` : ""}>` +
+      `<caption class="sr-only">${caption}</caption>` +
+      `<thead>${head}</thead><tbody>${body}</tbody></table></div>`;
   }
 
   function matches(text) { return !state.filter || text.toLowerCase().includes(state.filter); }
@@ -403,34 +539,48 @@
     });
     for (const f of files)
       out.push({ ...f, name: f.path.split("/").pop(), fns: f.functions.length, depth,
-                 open: state.openFiles.has(f.path) });
+                 open: fileOpen(f) });
     return out;
   }
+
+  // While the filter matches a function name, its file opens by itself so the match is in
+  // view; closing one by hand is remembered until the filter changes.
+  const autoOpen = f => !!state.filter && f.functions.some(fn => matches(fn.name));
+  const fileOpen = f => autoOpen(f) ? !state.closedFiles.has(f.path) : state.openFiles.has(f.path);
 
   function fnTable(fns) {
     if (!fns.length) return '<div class="empty">No functions.</div>';
     const cols = FN_COLS.filter(c => c[0] !== "location" && c[0] !== "file_grade");
-    return `<table><thead><tr>${cols.map(c => `<th class="${c[3]}" title="${help("functions", c[0])}">${c[1]}</th>`).join("")}</tr></thead><tbody>` +
-      fns.map(fn => `<tr class="${fn.flagged ? "is-flagged" : ""}">` +
-        cols.map(c => `<td class="${c[3]}">${c[0] === "name" ? brk(fn.name) + ` <span class="muted">:${fn.start_line}</span>` : c[2](fn)}</td>`).join("") +
-        "</tr>").join("") + "</tbody></table>";
+    const head = "<tr>" + cols.map(c =>
+      `<th class="col-${c[0]} ${c[3]}" scope="col" title="${help("functions", c[0])}">${c[1]}</th>`).join("") + "</tr>";
+    const body = fns.map(fn => `<tr class="${fn.flagged ? "is-flagged" : ""}">` +
+      cols.map(c => `<td class="col-${c[0]} ${c[3]}">${c[0] === "name" ? hi(fn.name, brk) + ` <span class="muted">:${fn.start_line}</span>` : c[2](fn)}</td>`).join("") +
+      "</tr>").join("");
+    return tableBox(`Functions of ${fns.length === 1 ? "this file" : `this file (${fns.length})`}`,
+                    head, body);
   }
 
   function fileRow(r) {
     const cls = ["file-row", r.fns ? "has-fns" : "", r.path === state.target ? "is-target" : ""].join(" ");
-    let html = `<tr class="${cls}" data-path="${esc(r.path)}">` + FILE_COLS.map(([key, , render, c]) =>
-      `<td class="${c}"${key === "name" ? ` style="${pad(r)}" title="${esc(r.path)}"` : ""}>${render(r)}</td>`).join("") + "</tr>";
+    const open = r.fns ? ` tabindex="0" aria-expanded="${r.open}"` : "";
+    let html = `<tr class="${cls}" data-path="${esc(r.path)}"${open}>` + FILE_COLS.map(([key, , render, c]) =>
+      `<td class="col-${key} ${c}"${key === "name" ? ` style="${pad(r)}" title="${esc(r.path)}"` : ""}>${render(r)}</td>`).join("") + "</tr>";
     if (r.open) {
       let fns = FUNCS.filter(fn => fn.path === r.path).sort((a, b) => a.score - b.score);
       if (state.flagged) fns = fns.filter(fn => fn.flagged);
+      if (state.filter) {  // the name that matched is the reason this file is on screen
+        fns = fns.slice().sort((a, b) => (Number(matches(b.name)) - Number(matches(a.name)))
+          || (a.score - b.score));
+      }
       html += `<tr class="detail"><td colspan="${FILE_COLS.length}"><div class="fns">${fnTable(fns)}</div></td></tr>`;
     }
     return html;
   }
 
   function dirRow(r) {
-    return `<tr class="dir-row" data-chain="${esc(JSON.stringify(r.chain))}">` + FILE_COLS.map(([key, , render, c]) =>
-      `<td class="${c}"${key === "name" ? ` style="${pad(r)}" title="${esc(r.key)}/"` : ""}>${render(r)}</td>`).join("") + "</tr>";
+    return `<tr class="dir-row" tabindex="0" aria-expanded="${r.open}"
+                data-chain="${esc(JSON.stringify(r.chain))}">` + FILE_COLS.map(([key, , render, c]) =>
+      `<td class="col-${key} ${c}"${key === "name" ? ` style="${pad(r)}" title="${esc(r.key)}/"` : ""}>${render(r)}</td>`).join("") + "</tr>";
   }
 
   function visibleFiles() {
@@ -445,8 +595,10 @@
     if (!files.length) return '<div class="empty">No files match.</div>';
     const tree = fileTree(files);
     folderTotals(tree);
-    return `<table class="tree"><thead>${header(FILE_COLS, state.sort.files, "files")}</thead><tbody>` +
-      treeRows(tree, 0, []).map(r => r.dir ? dirRow(r) : fileRow(r)).join("") + "</tbody></table>";
+    return tableBox("Files, as a tree of folders and files",
+                    header(FILE_COLS, state.sort.files, "files"),
+                    treeRows(tree, 0, []).map(r => r.dir ? dirRow(r) : fileRow(r)).join(""),
+                    "tree");
   }
 
   // "Show in files": open the folders down to `path`, expand the file, scroll to it.
@@ -459,7 +611,7 @@
       document.getElementById("flagged").checked = false;
     }
     dirPaths([f]).forEach(k => state.openDirs.add(k));
-    state.openFiles.add(path);
+    state.openFiles.add(path); state.closedFiles.delete(path);
     state.target = path;
     state.tab = "files";
     render();
@@ -472,12 +624,15 @@
     rows = sortRows(rows, FN_COLS, state.sort.functions);
     document.getElementById("count").textContent = `${rows.length} of ${FUNCS.length} functions`;
     if (!rows.length) return '<div class="empty">No functions match.</div>';
-    const shown = rows.slice(0, 2000);
-    return `<table><thead>${header(FN_COLS, state.sort.functions, "functions")}</thead><tbody>` +
-      shown.map(fn => `<tr class="${fn.flagged ? "is-flagged" : ""}">` +
-        FN_COLS.map(([, , render, cls]) => `<td class="${cls}">${render(fn)}</td>`).join("") + "</tr>").join("") +
-      "</tbody></table>" +
-      (rows.length > shown.length ? `<div class="empty">Showing the first ${shown.length}; filter to narrow down.</div>` : "");
+    // A big repository has more functions than anyone reads at once: page them rather
+    // than stop at the first 2000 with no way on.
+    const shown = rows.slice(0, state.fnLimit), rest = rows.length - shown.length;
+    return tableBox("Functions across all files",
+                    header(FN_COLS, state.sort.functions, "functions"),
+                    shown.map(fn => `<tr class="${fn.flagged ? "is-flagged" : ""}">` +
+                      FN_COLS.map(([key, , render, cls]) => `<td class="col-${key} ${cls}">${render(fn)}</td>`).join("") + "</tr>").join("")) +
+      (rest ? `<div class="empty">Showing the first ${shown.length} of ${rows.length} functions.
+        <button type="button" id="more-fns">Show ${Math.min(FN_PAGE, rest)} more</button></div>` : "");
   }
 
   function renderClasses() {
@@ -486,10 +641,10 @@
     rows = sortRows(rows, CLASS_COLS, state.sort.classes);
     document.getElementById("count").textContent = `${rows.length} of ${CLASSES.length} classes`;
     if (!rows.length) return '<div class="empty">No classes match.</div>';
-    return `<table><thead>${header(CLASS_COLS, state.sort.classes, "classes")}</thead><tbody>` +
-      rows.map(c => `<tr class="${c.god_class ? "is-flagged" : ""}">` +
-        CLASS_COLS.map(([, , render, cls]) => `<td class="${cls}">${render(c)}</td>`).join("") + "</tr>").join("") +
-      "</tbody></table>";
+    return tableBox("Classes across all files",
+                    header(CLASS_COLS, state.sort.classes, "classes"),
+                    rows.map(c => `<tr class="${c.god_class ? "is-flagged" : ""}">` +
+                      CLASS_COLS.map(([key, , render, cls]) => `<td class="col-${key} ${cls}">${render(c)}</td>`).join("") + "</tr>").join(""));
   }
 
   // Hotspot chart: one dot per file. x = churn on a square-root scale (churn is heavily
@@ -596,7 +751,7 @@
     return `<div id="hotspot">
       <div class="hs-head"><span class="hs-legend">Grade ${legend}</span>
         <span class="muted">dot size: SLOC · crowded dots are nudged aside; hover a stack to list its files · bottom right (unhealthy, often changed) is where to refactor first</span></div>
-      ${svg}</svg><div class="hs-tip" hidden></div></div>`;
+      ${svg}</svg></div>`;
   }
 
   // Hover the nearest dot within ~24px, so small dots don't need a dead-center hit.
@@ -615,9 +770,9 @@
   function hotspotHover(e) {
     const box = document.getElementById("hotspot");
     const svg = box?.querySelector("svg");
-    const tip = box?.querySelector(".hs-tip");
+    const tip = document.getElementById("hs-tip");
     if (!svg || !tip) return;
-    const { best, rect, k } = nearestHotspot(e, svg);
+    const { best } = nearestHotspot(e, svg);
     svg.querySelectorAll("circle.hover").forEach(c => c.classList.remove("hover"));
     if (best < 0) { tip.hidden = true; svg.style.cursor = ""; return; }
     const p = hotspotPoints[best];
@@ -634,28 +789,78 @@
       `<div class="muted">click to open ${esc(p.f.path.split("/").pop())} in Files</div>`;
     tip.hidden = false;
     svg.style.cursor = "pointer";
-    const bx = box.getBoundingClientRect();
-    const left = rect.left - bx.left + p.cx / k, top = rect.top - bx.top + p.cy / k;
-    tip.style.left = `${Math.max(8, Math.min(left + 14, bx.width - tip.offsetWidth - 8))}px`;
-    tip.style.top = `${top - tip.offsetHeight - 10 < 0 ? top + 14 : top - tip.offsetHeight - 10}px`;
+    // The tooltip is fixed to the viewport and follows the pointer: the chart box may be
+    // scrolled sideways, which would offset anything positioned inside it.
+    const vw = document.documentElement.clientWidth;
+    tip.style.left = `${Math.max(8, Math.min(e.clientX + 14, vw - tip.offsetWidth - 8))}px`;
+    tip.style.top = `${e.clientY - tip.offsetHeight - 10 < 0 ? e.clientY + 16
+                                                           : e.clientY - tip.offsetHeight - 10}px`;
   }
 
+  // What the filter matches on each tab, so the label and the placeholder tell the truth.
+  const FILTER_HELP = {
+    files: "Filter by path or function name",
+    functions: "Filter by function name or path",
+    classes: "Filter by class name or path",
+    hotspots: "Filter by path",
+  };
+
   function render() {
-    document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === state.tab));
+    document.querySelectorAll(".tabs button").forEach(b => {
+      const on = b.dataset.tab === state.tab;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", String(on));
+      b.tabIndex = on ? 0 : -1;
+    });
+    const panel = document.getElementById("view");
+    const active = panel.contains(document.activeElement) ? document.activeElement : null;
+    const focusKey = active ? (
+      active.matches("th[data-sort]") ? ["th[data-sort]", "data-table", active.dataset.table, "data-sort", active.dataset.sort]
+      : active.matches("tr.file-row[data-path]") ? ["tr.file-row[data-path]", "data-path", active.dataset.path]
+      : active.matches("tr.dir-row[data-chain]") ? ["tr.dir-row[data-chain]", "data-chain", active.dataset.chain]
+      : null
+    ) : null;
     const view = { files: renderFiles, functions: renderFunctions, classes: renderClasses, hotspots: renderHotspots }[state.tab];
-    document.getElementById("view").innerHTML = view();
+    panel.innerHTML = view();
+    panel.setAttribute("aria-labelledby", `tab-${state.tab}`);
+    if (focusKey) {
+      const [sel, attr, val, attr2, val2] = focusKey;
+      const target = Array.from(panel.querySelectorAll(sel)).find(el =>
+        el.getAttribute(attr) === val && (!attr2 || el.getAttribute(attr2) === val2));
+      target?.focus();
+    }
+    const filter = document.getElementById("filter");
+    filter.placeholder = FILTER_HELP[state.tab] || FILTER_HELP.files;
+    document.getElementById("filter-label").textContent = filter.placeholder;
     document.getElementById("tree-buttons").hidden = state.tab !== "files";
     const chip = document.getElementById("file-chip");
     chip.hidden = !(state.tab === "functions" && state.file);
-    chip.innerHTML = state.file ? `functions in <b>${esc(state.file)}</b><button type="button" id="clear-file" title="Show all functions">✕</button>` : "";
+    chip.innerHTML = state.file ? `functions in <b>${esc(state.file)}</b><button type="button" id="clear-file" aria-label="Show all functions" title="Show all functions">✕</button>` : "";
   }
 
   document.querySelector(".tabs").addEventListener("click", e => {
     const tab = e.target.closest("button")?.dataset.tab;
     if (tab) { state.tab = tab; render(); }
   });
+  document.querySelector(".tabs").addEventListener("keydown", e => {
+    const tabs = Array.from(e.currentTarget.querySelectorAll('[role="tab"]'));
+    const idx = tabs.indexOf(e.target);
+    if (idx < 0) return;
+    let next = -1;
+    if (e.key === "ArrowRight") next = (idx + 1) % tabs.length;
+    else if (e.key === "ArrowLeft") next = (idx - 1 + tabs.length) % tabs.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = tabs.length - 1;
+    if (next < 0) return;
+    e.preventDefault();
+    state.tab = tabs[next].dataset.tab;
+    render();
+    tabs[next].focus();
+  });
   document.getElementById("filter").addEventListener("input", e => {
-    state.filter = e.target.value.trim().toLowerCase(); render();
+    const filter = e.target.value.trim().toLowerCase();
+    if (filter !== state.filter) state.closedFiles.clear();
+    state.filter = filter; render();
   });
   document.getElementById("flagged").addEventListener("change", e => {
     state.flagged = e.target.checked; render();
@@ -664,7 +869,7 @@
     if (state.tab === "hotspots") hotspotHover(e);
   });
   document.getElementById("view").addEventListener("mouseleave", () => {
-    const tip = document.querySelector("#hotspot .hs-tip");
+    const tip = document.getElementById("hs-tip");
     if (tip) tip.hidden = true;
     document.querySelectorAll("#hotspot circle.hover").forEach(c => c.classList.remove("hover"));
   });
@@ -672,13 +877,35 @@
     dirPaths(visibleFiles()).forEach(k => state.openDirs.add(k)); render();
   });
   document.getElementById("collapse-all").addEventListener("click", () => {
-    state.openDirs.clear(); state.openFiles.clear(); render();
+    state.openDirs.clear(); state.openFiles.clear();
+    visibleFiles().filter(autoOpen).forEach(f => state.closedFiles.add(f.path));
+    render();
   });
   document.getElementById("file-chip").addEventListener("click", e => {
     if (e.target.closest("#clear-file")) { state.file = null; render(); }
   });
+  // Enter or Space does what the pointer would, on a sort header or a tree row.
+  document.getElementById("view").addEventListener("keydown", e => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const el = e.target.closest("th[data-sort], tr.dir-row, tr.file-row");
+    if (!el || (e.target !== el && e.target.closest("a, button, input"))) return;
+    e.preventDefault();
+    el.click();
+  });
   const toggle = (set, key) => set.has(key) ? set.delete(key) : set.add(key);
   document.getElementById("view").addEventListener("click", e => {
+    if (e.target.closest("#more-fns")) {
+      // The button is redrawn: keep focus on the new one, or on the table once it is gone.
+      state.fnLimit += FN_PAGE; render();
+      const more = document.getElementById("more-fns");
+      if (more) more.focus();
+      else {
+        const box = document.querySelector("#view .scroll");
+        box?.setAttribute("tabindex", "-1");
+        box?.focus({ preventScroll: true });
+      }
+      return;
+    }
     const toFns = e.target.closest("a[data-goto-fns]");
     if (toFns) {
       e.preventDefault();
@@ -708,8 +935,9 @@
       return;
     }
     const fileRow = e.target.closest("tr.file-row");
-    if (fileRow && DATA.files.find(f => f.path === fileRow.dataset.path)?.functions.length) {
-      toggle(state.openFiles, fileRow.dataset.path); render();
+    const file = fileRow && DATA.files.find(f => f.path === fileRow.dataset.path);
+    if (file?.functions.length) {
+      toggle(autoOpen(file) ? state.closedFiles : state.openFiles, file.path); render();
     }
   });
   render();

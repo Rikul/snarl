@@ -17,14 +17,20 @@ DEFAULT_TOP = 40  # rows per section unless --top says otherwise
 class Report:
     root: str
     files: list[FileMetrics]
-    repo_score: float
-    repo_grade: str
+    # None when no file could be analyzed: there is no score to report, and calling an
+    # empty analysis "A 100" would be a lie.
+    repo_score: float | None
+    repo_grade: str | None = None
     git: bool = False
     since: str | None = None
     project: str = ""  # what the report is about: repo name, plus the subfolder analyzed
     path: str = ""     # the analyzed path, absolute
     skipped: list[tuple[str, str]] = field(default_factory=list)
     generated_at: float = field(default_factory=time.time)
+
+    @property
+    def has_files(self) -> bool:
+        return bool(self.files)
 
     @property
     def function_count(self) -> int:

@@ -18,6 +18,11 @@ def fn(metrics, name):
     return next(f for f in metrics.functions if f.name == name)
 
 
+def stderr(result) -> str:
+    """What the run wrote to stderr. Click 8.1 mixes it into `output`; later ones keep it."""
+    return getattr(result, "stderr", None) or result.output
+
+
 @pytest.fixture
 def fixtures_dir():
     return FIXTURES
