@@ -25,6 +25,7 @@
   header { padding: 20px 28px 8px; }
   h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
   .muted { color: var(--muted); }
+  .small { font-size: 12px; margin-top: 2px; }
   .cards { display: flex; flex-wrap: wrap; gap: 12px; padding: 12px 28px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
           padding: 12px 16px; min-width: 140px; }
@@ -168,6 +169,9 @@
     <div class="label">Repo health</div>
     {% if summary.grade %}
     <div class="big g-{{ summary.grade }}">{{ summary.grade }} {{ summary.score }}</div>
+    {% set b = summary.score_basis %}
+    <div class="muted small" title="The repo score averages source files with functions, weighted by size, then takes off up to half for the share of function code in flagged functions. Test files and files without functions are listed but not counted.">
+      {{ (100 * b.flagged_code_share)|round|int }}% of function code flagged{% if b.tests_excluded %} · {{ b.tests_excluded }} test file{{ "s" if b.tests_excluded != 1 }} not scored{% endif %}</div>
     {% else %}
     {# Nothing was analyzed: there is no score, and calling that an "A 100" would be a lie. #}
     <div class="big muted" title="No files to analyze">—</div>

@@ -119,6 +119,13 @@ def _bold(s: str, color: bool) -> str:
     return f"\033[1m{s}\033[0m" if color else s
 
 
+def _basis(report: Report) -> str:
+    b = report.score_basis()
+    text = f"{b['flagged_code_share']:.0%} of function code flagged"
+    return text + (f", {_count(b['tests_excluded'], 'test file')} not scored"
+                   if b["tests_excluded"] else "")
+
+
 def _summary_lines(report: Report, width: int | None) -> list[str]:
     """The summary, split at its separators so it fits the terminal (B3: it never wrapped)."""
     name = report.project or report.root
@@ -128,6 +135,7 @@ def _summary_lines(report: Report, width: int | None) -> list[str]:
         grades = " ".join(f"{g}:{n}" for g, n in report.grade_counts().items())
         segments = [
             f"{name} code health {report.repo_grade} {report.repo_score:g}",
+            _basis(report),
             _count(len(report.files), "file"),
             _count(report.function_count, "function"),
             f"{report.flagged_count} flagged",

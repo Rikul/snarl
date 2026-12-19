@@ -2,7 +2,16 @@ import textwrap
 
 from conftest import analyze, fn
 from snarl.models import ClassMetrics, FileMetrics, FunctionMetrics
-from snarl.scoring import grade, penalty, score_class, score_file, score_function
+from snarl.scoring import (
+    flagged_share,
+    grade,
+    is_test_path,
+    penalty,
+    repo_score,
+    score_class,
+    score_file,
+    score_function,
+)
 
 
 def test_penalty_curve():
@@ -88,3 +97,47 @@ def test_god_class_needs_both_complexity_and_size():
     # Big but simple (e.g. many small accessors), or complex but compact: not god classes.
     assert not score_class(ClassMetrics("A", 1, 900, sloc=900, methods=40, wmc=45)).god_class
     assert not score_class(ClassMetrics("A", 1, 300, sloc=300, methods=10, wmc=80)).god_class
+
+
+def _scored(path, *fns, sloc=None):
+    fns = list(fns)
+    return score_file(FileMetrics(path, "py", sloc=sloc or sum(f.sloc for f in fns) or 50,
+                                  functions=fns))
+
+
+def _clean(n=20):
+    return FunctionMetrics("ok", 1, n, sloc=n)
+
+
+def _tangled(n=150):
+    return FunctionMetrics("bad", 1, n, sloc=n, ccn=30, cognitive=60, nesting=7)
+
+
+def test_repo_score_leaves_out_tests_and_files_without_functions():
+    src = _scored("pkg/core.py", _clean())
+    assert repo_score([src]) == src.score == 100
+    # A messy test file and a big data file change nothing.
+    assert repo_score([src, _scored("tests/test_core.py", _tangled()),
+                       _scored("pkg/settings.py", sloc=3000)]) == 100
+
+
+def test_repo_score_is_discounted_by_flagged_code():
+    files = [_scored("a.py", *[_clean(30) for _ in range(5)]), _scored("b.py", _tangled(150))]
+    avg = (files[0].score + files[1].score) / 2
+    assert flagged_share(files) == 0.5
+    assert repo_score(files) == round(avg * 0.75, 1)
+
+
+def test_repo_score_falls_back_when_only_tests_or_data():
+    only_tests = [_scored("tests/test_a.py", _clean())]
+    assert repo_score(only_tests) == 100
+    assert repo_score([_scored("consts.py", sloc=10)]) is not None
+    assert repo_score([]) is None
+
+
+def test_is_test_path():
+    for p in ["tests/x.py", "a/test/b.go", "test_x.py", "pkg/x_test.go", "src/a.spec.ts",
+              "web/a.test.jsx", "src/FooTest.java", "app/__tests__/a.js", "FooTests.cs"]:
+        assert is_test_path(p), p
+    for p in ["src/contest.py", "latest.py", "testify/x.py", "src/attest_x.py", "Test.java"]:
+        assert not is_test_path(p), p

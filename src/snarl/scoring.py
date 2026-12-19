@@ -7,6 +7,8 @@ of penalties (weights add up to 1), so it is always within 0-100.
 
 from __future__ import annotations
 
+import re
+
 from .models import ClassMetrics, FileMetrics, FunctionMetrics
 
 # metric attribute -> (label, ok, bad, weight)
@@ -151,9 +153,44 @@ def score_file(fm: FileMetrics) -> FileMetrics:
     return fm
 
 
+# Test code is listed and scored per file, but left out of the repo score: in most repos it
+# is over half the lines, and long flat test functions would decide the grade either way.
+TEST_PATH_RE = re.compile(
+    r"(^|/)(tests?|__tests__|spec|specs|testdata|testing)/"
+    r"|(^|/)test_[^/]*$|_test\.[^/]+$|\.(test|spec)\.[^/]+$|[^/](Test|Tests|Spec)\.(java|kt|cs)$"
+)
+# The share of function code that sits in flagged functions discounts the average by up
+# to this much: an average of mostly clean files otherwise hides a tangled core.
+FLAGGED_DISCOUNT = 0.5
+
+
+def is_test_path(path: str) -> bool:
+    return bool(TEST_PATH_RE.search(path))
+
+
+def repo_scored_files(files: list[FileMetrics]) -> list[FileMetrics]:
+    """The files the repo score is made of: source files with functions.
+
+    Files without functions (settings, constants, data) score 100 and only dilute the
+    average; tests are left out as above. If that leaves nothing, fall back step by step.
+    """
+    with_fns = [f for f in files if f.functions]
+    return [f for f in with_fns if not is_test_path(f.path)] or with_fns or files
+
+
+def flagged_share(files: list[FileMetrics]) -> float:
+    """SLOC in flagged functions / SLOC in all functions, over `files`."""
+    fns = [fn for f in files for fn in f.functions]
+    total = sum(max(fn.sloc, 1) for fn in fns)
+    return sum(max(fn.sloc, 1) for fn in fns if fn.flagged) / total if total else 0.0
+
+
 def repo_score(files: list[FileMetrics]) -> float | None:
-    """SLOC-weighted mean of the file scores, or None when there is nothing to score."""
-    if not files:
+    """SLOC-weighted mean of the scored files, discounted by the flagged share of their
+    function code; None when there is nothing to score."""
+    scored = repo_scored_files(files)
+    if not scored:
         return None
-    weights = [max(f.sloc, 1) for f in files]
-    return round(sum(f.score * w for f, w in zip(files, weights, strict=True)) / sum(weights), 1)
+    weights = [max(f.sloc, 1) for f in scored]
+    avg = sum(f.score * w for f, w in zip(scored, weights, strict=True)) / sum(weights)
+    return round(avg * (1 - FLAGGED_DISCOUNT * flagged_share(scored)), 1)

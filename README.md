@@ -236,8 +236,18 @@ A **file score** is made of three parts:
 
 A file with no functions uses only the file-level score, without the duplication penalty:
 such files are data (prompts, constants, fixtures), and their duplication % is still
-reported but not scored. The **repo score** is the SLOC-weighted average of the file
-scores.
+reported but not scored.
+
+The **repo score** is about the code that has logic in it:
+- It averages the scores of source files that have functions, weighted by SLOC. Test
+  files (`tests/`, `test_*.py`, `*_test.go`, `*.spec.ts`, `FooTest.java` and the like)
+  and files without functions are still listed and scored, but left out: tests are often
+  most of a repo's lines, and data files would only pad the average with 100s.
+- It then takes off up to half for the share of that function code which is in flagged
+  functions: `average × (1 − 0.5 × flagged share)`. Without this, a clean majority hides a
+  tangled core: a repo with half its function code flagged would still average a B.
+
+The summary shows that share, and how many test files were left out.
 
 **Grades**: A ≥ 90, B ≥ 75, C ≥ 60, D ≥ 40, F < 40.
 

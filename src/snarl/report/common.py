@@ -7,7 +7,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from ..models import ClassMetrics, FileMetrics, FunctionMetrics
-from ..scoring import GRADES
+from ..scoring import GRADES, flagged_share, is_test_path, repo_scored_files
 
 SORTS = ("score", "hotspot", "ccn", "loc")
 DEFAULT_TOP = 40  # rows per section unless --top says otherwise
@@ -52,6 +52,17 @@ class Report:
     def sloc(self) -> int:
         return sum(f.sloc for f in self.files)
 
+    def score_basis(self) -> dict:
+        """What the repo score is made of: how many files, how many tests were left out,
+        and the share of their function code that is in flagged functions."""
+        scored = repo_scored_files(self.files)
+        return {
+            "files": len(scored),
+            "tests_excluded": sum(1 for f in self.files if f.functions and is_test_path(f.path)
+                                  and f not in scored),
+            "flagged_code_share": round(flagged_share(scored), 3),
+        }
+
     def grade_counts(self) -> dict[str, int]:
         counts = Counter(f.grade for f in self.files)
         return {g: counts.get(g, 0) for g in [*(letter for _, letter in GRADES), "F"]}
@@ -63,6 +74,7 @@ class Report:
             "path": self.path,
             "score": self.repo_score,
             "grade": self.repo_grade,
+            "score_basis": self.score_basis() if self.has_files else None,
             "files": len(self.files),
             "functions": self.function_count,
             "flagged_functions": self.flagged_count,
