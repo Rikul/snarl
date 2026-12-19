@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "snarl"
+name = "snarl-code"
 version = "0.1.0"
 description = "Find tangled code: per-file and per-function health scores to guide refactoring"
 readme = "README.md"

@@ -17,7 +17,14 @@ file still shows up.
 ## Install
 
 Install `snarl` as a command with [uv](https://docs.astral.sh/uv/). It gets its own isolated
-environment and works from any directory. Straight from GitHub:
+environment and works from any directory. From PyPI, where the package is named
+`snarl-code` (the command is still `snarl`):
+
+```bash
+uv tool install snarl-code
+```
+
+Or straight from GitHub:
 
 ```bash
 uv tool install git+https://github.com/Rikul/snarl
@@ -36,8 +43,8 @@ and open a new terminal:
 uv tool update-shell
 ```
 
-Upgrade with `uv tool upgrade snarl` and remove with `uv tool uninstall snarl`. Without uv,
-[pipx](https://pipx.pypa.io/) does the same: `pipx install git+https://github.com/Rikul/snarl`,
+Upgrade with `uv tool upgrade snarl-code` and remove with `uv tool uninstall snarl-code`. Without uv,
+[pipx](https://pipx.pypa.io/) does the same: `pipx install snarl-code`,
 or `pipx install -e .` from a clone.
 
 Plain `pip install` into the system Python is refused on Ubuntu and other distributions
@@ -295,6 +302,18 @@ pytest
 ```bash
 ruff check src tests
 ```
+
+## Publishing
+
+The package goes to PyPI as `snarl-code` (`.github/workflows/release.yml`), with trusted
+publishing, so no API token is stored in GitHub. There are no tags or GitHub releases:
+
+1. Bump `version` in `pyproject.toml` and push to `main`. PyPI refuses a version it already has.
+2. In the Actions tab, run **Publish** on `main` with **Publish to PyPI** ticked. Unticked,
+   it is a dry run: lint, tests, build, and a smoke test of the wheel.
+
+PyPI's trusted publisher for `snarl-code` must name owner `Rikul`, repository `snarl`,
+workflow `release.yml` and environment `pypi`.
 
 ## License
 
