@@ -139,8 +139,8 @@
     /* Paper is narrower than a screen: print the columns a review needs, not all of them.
        Files keep score, path and size; functions keep score, name, location, CCN, cognitive,
        nesting and SLOC. (name and sloc stay: the classes table shares those classes.) */
-    .col-hotspot, .col-churn, .col-duplication, .col-max_ccn, .col-authors, .col-changed,
-    .col-import_count, .col-comment_lines, .col-files, .col-lang,
+    .col-hotspot, .col-churn, .col-duplication, .col-max_ccn, .col-changed,
+    .col-import_count, .col-comment_ratio, .col-lang,
     .col-params, .col-exits, .col-condition_ops, .col-fan_out, .col-unreachable,
     .col-file_grade { display: none; }
     body { background: #fff; color: #000; font-size: 11px; }
@@ -309,7 +309,6 @@
   // Files tab columns: [key, label, render(row), css class, sort key(file)]. A row is a
   // file, or a folder ({dir: true, ...} with totals over the files shown inside it).
   const GRADE_CUTOFFS = {{ grade_cutoffs | tojson }};
-  const letter = s => (GRADE_CUTOFFS.find(([cut]) => s >= cut) || [0, "F"])[1];
   // Column header tooltips. Thresholds come from scoring.py via RULES.
   const RULES = {{ rules | tojson }};
   const fr = k => ` Scored: ok ≤ ${RULES.function[k][0]}, worst at ${RULES.function[k][1]}.`;
@@ -320,9 +319,9 @@
   const COL_HELP = {
     files: {
       name: "File or folder. Click a folder to open or close it; click a file to list its functions.",
-      score: "Health score, 0-100. A file's is 70% its functions' SLOC-weighted average, 15% its worst function and 15% file-level metrics; a folder's is the SLOC-weighted average of its files. " + GRADE_HELP,
-      flagged_functions: FLAG_HELP,
-      files: "Files in the folder, including subfolders.",
+      score: "Health score, 0-100 (files only). 70% its functions' SLOC-weighted average, 15% its worst function and 15% file-level metrics. Under the default sort, folders are ordered by flagged files + flagged functions (most first). " + GRADE_HELP,
+      flagged_functions: FLAG_HELP + " For a folder, the total across all files inside it.",
+      flagged_files: "Files in the folder (including subfolders) with at least one flagged function.",
       lang: "Language.",
       sloc: "Source lines of code: lines with code on them, not blank or comment-only." + filer("sloc"),
       fns: "Functions in the file. Click the count to see them in the Functions tab.",
@@ -330,10 +329,9 @@
       duplication: "Percent of lines in a run of 6+ significant lines that also appears elsewhere (this file or another)." + filer("duplication") + " Not scored for files without functions.",
       churn: `Commits touching the file in the window (since ${S.since || "-"}). A folder's is the sum of its files'.`,
       hotspot: "churn × (100 − score): high when an unhealthy file changes often. Refactor these first.",
-      authors: "Distinct commit authors for the file in the window. A file with many authors is often a file with many opinions.",
       changed: "Date of the file's last commit in the window. Files nobody has touched in a while are rarely the ones breaking.",
       import_count: "Import statements in the file: a rough measure of how much it depends on the rest of the codebase.",
-      comment_lines: "Comment and docstring lines. Comments are excluded from SLOC, so this is how much prose is in the file.",
+      comment_ratio: "Comment and docstring lines as a % of comment lines + SLOC. Shown in red below 5% (empty files excluded).",
     },
     functions: {
       score: "Health score, 0-100: 100 minus the weighted penalties of its metrics. " + GRADE_HELP,
@@ -367,9 +365,9 @@
   const FILE_COLS = [
     ["name", "Name", r => `<span class="nm" style="max-width:${Math.max(60, NAME_W - indent(r))}px">` +
       `<span class="caret">${r.dir || r.fns ? (r.open ? "▾" : "▸") : ""}</span>${esc(r.name)}${r.dir ? "/" : ""}</span>`, "path", f => f.path],
-    ["score", "Grade", r => grade(r.grade, r.score), "", f => f.score],
-    ["flagged_functions", "⚠", r => r.flagged_functions ? `<span class="flag">${r.flagged_functions}</span>` : "", "num", f => f.flagged_functions],
-    ["files", "Files", r => r.dir ? r.files : "", "num", () => 1],
+    ["score", "Grade", r => r.dir ? "" : grade(r.grade, r.score), "", f => f.score],
+    ["flagged_functions", "⚠ Fns", r => r.flagged_functions ? `<span class="flag">${r.flagged_functions}</span>` : "", "num", f => f.flagged_functions],
+    ["flagged_files", "⚠ Files", r => r.dir && r.flagged_files ? `<span class="flag">${r.flagged_files}</span>` : "", "num", f => f.flagged_functions > 0 ? 1 : 0],
     ["lang", "Lang", r => r.dir ? "" : esc(r.lang), "", f => f.lang],
     ["sloc", "SLOC", r => r.dir ? r.sloc : scored(r.sloc, RULES.file.sloc), "num", f => f.sloc],
     ["fns", "Fns", r => r.dir || !r.fns ? r.fns :
@@ -380,10 +378,13 @@
     // Duplication is not scored for files without functions (data files).
     ["duplication", "Dup %", r => r.dir ? "" : r.fns ? scored(r.duplication, RULES.file.duplication) : r.duplication, "num", f => f.duplication],
     ["import_count", "Imports", r => r.dir ? "" : r.import_count, "num", f => f.import_count],
-    ["comment_lines", "Comments", r => r.dir ? "" : r.comment_lines, "num", f => f.comment_lines],
+    ["comment_ratio", "Cmt %", r => {
+      if (r.dir || !(r.sloc + r.comment_lines)) return "";
+      const pct = Math.round(r.comment_ratio * 1000) / 10;
+      return pct < 5 ? bad(pct, "comment density below 5%") : pct;
+    }, "num", f => f.comment_ratio],
     ...(GIT ? [["churn", "Churn", r => r.churn ?? 0, "num", f => f.churn ?? 0],
                ["hotspot", "Hotspot", r => r.dir ? "" : r.hotspot ?? 0, "num", f => f.hotspot ?? 0],
-               ["authors", "Authors", r => r.dir ? "" : r.authors ?? "", "num", f => f.authors ?? 0],
                ["changed", "Changed", r => r.dir ? "" : day(r.last_modified), "", f => f.last_modified ?? 0]] : []),
   ];
   const FN_COLS = [
@@ -461,16 +462,17 @@
 
   function folderTotals(node) {
     const kids = [...node.dirs.values()].map(folderTotals);
-    const t = { files: node.files.length, sloc: 0, weighted: 0, weight: 0, fns: 0,
+    const t = { flagged_files: 0, sloc: 0, fns: 0,
                 flagged_functions: 0, max_ccn: 0, churn: 0 };
     for (const f of node.files) {
-      const w = Math.max(f.sloc, 1);
-      t.sloc += f.sloc; t.weighted += f.score * w; t.weight += w; t.fns += f.functions.length;
-      t.flagged_functions += f.flagged_functions; t.max_ccn = Math.max(t.max_ccn, f.max_ccn);
+      t.sloc += f.sloc; t.fns += f.functions.length;
+      t.flagged_functions += f.flagged_functions;
+      if (f.flagged_functions > 0) t.flagged_files += 1;
+      t.max_ccn = Math.max(t.max_ccn, f.max_ccn);
       t.churn += f.churn || 0;
     }
     for (const k of kids) {
-      for (const key of ["files", "sloc", "weighted", "weight", "fns", "flagged_functions", "churn"]) t[key] += k[key];
+      for (const key of ["flagged_files", "sloc", "fns", "flagged_functions", "churn"]) t[key] += k[key];
       t.max_ccn = Math.max(t.max_ccn, k.max_ccn);
     }
     node.totals = t;
@@ -507,25 +509,30 @@
 
   // Sort keys for folder rows, by Files-tab column.
   const DIR_SORT = {
-    name: r => r.name, score: r => r.score, flagged_functions: r => r.flagged_functions,
-    files: r => r.files, sloc: r => r.sloc, fns: r => r.fns, max_ccn: r => r.max_ccn,
-    churn: r => r.churn,
+    name: r => r.name, flagged_functions: r => r.flagged_functions,
+    flagged_files: r => r.flagged_files, sloc: r => r.sloc, fns: r => r.fns,
+    max_ccn: r => r.max_ccn, churn: r => r.churn,
   };
 
   function treeRows(node, depth, out, prefix = "") {
     const [key, dir] = state.sort.files;
     const col = FILE_COLS.find(c => c[0] === key) || FILE_COLS[0];
     const dirs = childDirs(node, prefix).map(([k, name, d]) => {
-      const t = d.totals, score = Math.round(10 * t.weighted / t.weight) / 10;
+      const t = d.totals;
       const open = filtering() || state.openDirs.has(k);
       const parts = name.split("/");  // a merged row stands for each folder in its chain
       const chain = parts.map((_, i) => prefix + parts.slice(0, i + 1).join("/"));
-      return [{ dir: true, key: k, chain, name, depth, open, score, grade: letter(score), ...t }, d];
+      return [{ dir: true, key: k, chain, name, depth, open, ...t }, d];
     });
-    // Folders follow the chosen column too, by their totals; columns a folder has no
-    // value for (Lang, Dup %, Hotspot) sort folders by name.
+    // Under the default Grade sort, folders order by flagged files + flagged functions
+    // (most first). Columns a folder has no value for (Lang, Dup %, Hotspot) sort by name.
     const dirKey = DIR_SORT[key];
     dirs.sort(([a], [b]) => {
+      if (key === "score") {
+        const x = a.flagged_files + a.flagged_functions;
+        const y = b.flagged_files + b.flagged_functions;
+        return ((y - x) * dir) || a.name.localeCompare(b.name);
+      }
       const x = dirKey ? dirKey(a) : 0, y = dirKey ? dirKey(b) : 0;
       return ((x < y ? -1 : x > y ? 1 : 0) * dir) || a.name.localeCompare(b.name);
     });
