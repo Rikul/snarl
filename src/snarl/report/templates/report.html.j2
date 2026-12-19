@@ -290,7 +290,13 @@
   const grade = (g, s) => `<span class="grade g-${g}">${g} ${Number(s).toFixed(1)}</span>`;
   // A value that costs points shows in bold red; hovering it gives the threshold.
   const bad = (v, tip) => `<span class="bad" title="${esc(tip)}">${v}</span>`;
-  const scored = (v, rule) => rule && v > rule[0] ? bad(v, `ok ≤ ${rule[0]}`) : v;
+  const scored = (v, rule, label = "value") => {
+    if (!rule || v <= rule[0]) return v;
+    const tip = v >= rule[1]
+      ? `${label} at or above worst threshold ${rule[1]} (ok ≤ ${rule[0]})`
+      : `${label} above ${rule[0]}`;
+    return bad(v, tip);
+  };
   // Names and paths may wrap only between words: after a separator (src/<wbr>app.<wbr>py,
   // get_<wbr>rows) or before a capital in camelCase (Chat<wbr>Model), never mid-word.
   const brk = text => esc(text).replace(/([/.:_-])/g, "$1<wbr>").replace(/([a-z0-9])(?=[A-Z])/g, "$1<wbr>");
@@ -369,14 +375,14 @@
     ["flagged_functions", "⚠ Fns", r => r.flagged_functions ? `<span class="flag">${r.flagged_functions}</span>` : "", "num", f => f.flagged_functions],
     ["flagged_files", "⚠ Files", r => r.dir && r.flagged_files ? `<span class="flag">${r.flagged_files}</span>` : "", "num", f => f.flagged_functions > 0 ? 1 : 0],
     ["lang", "Lang", r => r.dir ? "" : esc(r.lang), "", f => f.lang],
-    ["sloc", "SLOC", r => r.dir ? r.sloc : scored(r.sloc, RULES.file.sloc), "num", f => f.sloc],
+    ["sloc", "SLOC", r => r.dir ? r.sloc : scored(r.sloc, RULES.file.sloc, "file length"), "num", f => f.sloc],
     ["fns", "Fns", r => r.dir || !r.fns ? r.fns :
       `<a href="#" class="jump" data-goto-fns="${esc(r.path)}" title="Show in the Functions tab">` +
-      `${scored(r.fns, RULES.file.function_count)} →</a>`,
+      `${scored(r.fns, RULES.file.function_count, "function count")} →</a>`,
       "num", f => f.functions.length],
     ["max_ccn", "Max CCN", r => r.max_ccn, "num", f => f.max_ccn],
     // Duplication is not scored for files without functions (data files).
-    ["duplication", "Dup %", r => r.dir ? "" : r.fns ? scored(r.duplication, RULES.file.duplication) : r.duplication, "num", f => f.duplication],
+    ["duplication", "Dup %", r => r.dir ? "" : r.fns ? scored(r.duplication, RULES.file.duplication, "duplication %") : r.duplication, "num", f => f.duplication],
     ["import_count", "Imports", r => r.dir ? "" : r.import_count, "num", f => f.import_count],
     ["comment_ratio", "Cmt %", r => {
       if (r.dir || !(r.sloc + r.comment_lines)) return "";
@@ -391,14 +397,14 @@
     ["score", "Grade", fn => grade(fn.grade, fn.score), "", fn => fn.score],
     ["name", "Function", fn => hi(fn.name, brk), "path", fn => fn.name],
     ["location", "Location", fn => fileLink(fn.path, fn.start_line, hi(fn.path, brk) + `:${fn.start_line}`), "path", fn => fn.path + ":" + String(fn.start_line).padStart(7, "0")],
-    ["ccn", "CCN", fn => scored(fn.ccn, RULES.function.ccn), "num", fn => fn.ccn],
-    ["cognitive", "Cognitive", fn => scored(fn.cognitive, RULES.function.cognitive), "num", fn => fn.cognitive],
-    ["nesting", "Nesting", fn => scored(fn.nesting, RULES.function.nesting), "num", fn => fn.nesting],
-    ["sloc", "SLOC", fn => scored(fn.sloc, RULES.function.sloc), "num", fn => fn.sloc],
-    ["params", "Params", fn => scored(fn.params, RULES.function.params), "num", fn => fn.params],
-    ["exits", "Exits", fn => scored(fn.exits, RULES.function.exits), "num", fn => fn.exits],
-    ["condition_ops", "Bool ops", fn => scored(fn.condition_ops, RULES.function.condition_ops), "num", fn => fn.condition_ops],
-    ["fan_out", "Fan-out", fn => scored(fn.fan_out, RULES.function.fan_out), "num", fn => fn.fan_out],
+    ["ccn", "CCN", fn => scored(fn.ccn, RULES.function.ccn, "CCN"), "num", fn => fn.ccn],
+    ["cognitive", "Cognitive", fn => scored(fn.cognitive, RULES.function.cognitive, "cognitive complexity"), "num", fn => fn.cognitive],
+    ["nesting", "Nesting", fn => scored(fn.nesting, RULES.function.nesting, "nesting depth"), "num", fn => fn.nesting],
+    ["sloc", "SLOC", fn => scored(fn.sloc, RULES.function.sloc, "function length"), "num", fn => fn.sloc],
+    ["params", "Params", fn => scored(fn.params, RULES.function.params, "parameter count"), "num", fn => fn.params],
+    ["exits", "Exits", fn => scored(fn.exits, RULES.function.exits, "exit count"), "num", fn => fn.exits],
+    ["condition_ops", "Bool ops", fn => scored(fn.condition_ops, RULES.function.condition_ops, "boolean ops in one condition"), "num", fn => fn.condition_ops],
+    ["fan_out", "Fan-out", fn => scored(fn.fan_out, RULES.function.fan_out, "fan-out"), "num", fn => fn.fan_out],
     ["unreachable", "Unreachable", fn => fn.unreachable ? bad(fn.unreachable, "any unreachable code flags the function") : "", "num", fn => fn.unreachable],
     ["file_grade", "File", fn => `<span class="g-${fn.file.grade}">${fn.file.grade}</span>`, "", fn => fn.file.score],
   ];
