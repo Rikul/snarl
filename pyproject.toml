@@ -10,6 +10,21 @@ readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
+keywords = ["code health", "complexity", "cyclomatic complexity", "refactoring",
+            "static analysis", "code quality", "tree-sitter"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Quality Assurance",
+  "Topic :: Software Development :: Testing",
+]
 dependencies = [
   "tree-sitter>=0.25",
   "tree-sitter-language-pack>=2.0",
@@ -17,6 +32,12 @@ dependencies = [
   "click>=8.1",
   "jinja2>=3.1",
 ]
+
+[project.urls]
+Homepage = "https://github.com/Rikul/snarl"
+Source = "https://github.com/Rikul/snarl"
+Issues = "https://github.com/Rikul/snarl/issues"
+Changelog = "https://github.com/Rikul/snarl/commits/main"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
