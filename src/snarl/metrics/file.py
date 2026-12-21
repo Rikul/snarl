@@ -40,7 +40,9 @@ def file_stats(walk: WalkResult, spec: LanguageSpec, src: bytes) -> dict:
 
 def fingerprints(walk: WalkResult) -> tuple[list[int], list[bytes]]:
     """Return (rows of significant lines, hash of each window starting at that line)."""
-    rows = sorted(r for r, toks in walk.line_tokens.items() if len(toks) >= MIN_LINE_TOKENS)
+    skip = walk.boilerplate_rows
+    rows = sorted(r for r, toks in walk.line_tokens.items()
+                  if len(toks) >= MIN_LINE_TOKENS and r not in skip)
     line_hashes = [_digest(b"\x1f".join(walk.line_tokens[r])) for r in rows]
     windows = [
         _digest(b"".join(line_hashes[i:i + WINDOW_LINES]))

@@ -304,6 +304,46 @@ def test_duplication_detected_across_files():
     assert c.metrics.duplication == 0
 
 
+MODS = ("fs", "os", "io", "net", "sort", "time")
+CLASSES = ("List", "Map", "Set", "Deque", "Queue", "Optional")
+IMPORT_HEADERS = {
+    "py": ("from __future__ import annotations\nfrom typing import Any\nfrom pathlib import Path\n"
+           "from collections import defaultdict\nfrom dataclasses import dataclass, field\n"
+           "from .models import FileMetrics\nfrom .scoring import grade\n"),
+    "js": "".join(f'const {m} = require("{m}");\n' for m in MODS),
+    "java": ("package com.example.app.core;\n"
+             + "".join(f"import java.util.{c};\n" for c in CLASSES)
+             + "class A { int x() { return 1; } }\n"),
+    "go": 'package main\n\nimport (\n' + "".join(f'\t"{m}"\n' for m in MODS)
+          + ")\n\nfunc main() {}\n",
+}
+
+
+@pytest.mark.parametrize("lang", sorted(IMPORT_HEADERS))
+def test_shared_imports_are_not_duplication(lang):
+    from snarl.metrics.duplication import apply_duplication
+
+    src = IMPORT_HEADERS[lang].encode()
+    a = analyze_source(src, f"a.{lang}", lang)
+    b = analyze_source(src, f"b.{lang}", lang)
+    apply_duplication([a, b])
+    assert a.metrics.duplication == 0 and b.metrics.duplication == 0
+
+
+def test_constants_with_different_values_are_not_duplication():
+    from snarl.metrics.duplication import apply_duplication
+
+    names = ("DATE", "TIME", "YEAR_MONTH", "MONTH_DAY", "SHORT_DATE", "DECIMAL", "THOUSAND")
+    a, b = (analyze_source("".join(f'{n}_FORMAT = "{v}{i}"\n' for i, n in enumerate(names))
+                           .encode(), f"{v}.py", "py") for v in ("x", "y"))
+    apply_duplication([a, b])
+    assert a.metrics.duplication == 0
+    same = analyze_source("".join(f'{n}_FORMAT = "x{i}"\n' for i, n in enumerate(names))
+                          .encode(), "z.py", "py")
+    apply_duplication([a, same])
+    assert a.metrics.duplication == 100  # identical constants still are
+
+
 def test_skip_reasons():
     assert skip_reason(b"a\0b") == "binary"
     assert skip_reason(b"x" * 5000) == "minified"

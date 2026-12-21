@@ -1,7 +1,8 @@
 """Duplicated-code detection across all analyzed files.
 
 Each file contributes hashes of windows of WINDOW_LINES consecutive significant code lines
-(comments and whitespace ignored, string and number literals normalized). A window hash
+(comments and whitespace ignored; string and number literals normalized inside functions;
+import, package and namespace lines left out, since many files share them). A window hash
 seen at two or more places (in different files, or non-overlapping in the same file) marks
 those lines as duplicated.
 """

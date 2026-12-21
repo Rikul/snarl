@@ -319,3 +319,13 @@ def is_self_call(callee: str, name: str, owners: frozenset) -> bool:
     """`name()`, or `name` called through one of `owners` (self, this, the class...)."""
     m = _CALLEE_RE.fullmatch(callee)
     return m is not None and m["name"] == name and (m["recv"] is None or m["recv"] in owners)
+
+
+def is_require(call) -> bool:
+    """`require("x")` (CommonJS import): a bare `require` called with one string."""
+    fn = call.child_by_field_name("function")
+    args = call.child_by_field_name("arguments")
+    if fn is None or args is None or fn.type != "identifier" or fn.text != b"require":
+        return False
+    named = args.named_children
+    return len(named) == 1 and named[0].type in ("string", "template_string")

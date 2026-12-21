@@ -202,8 +202,11 @@ are not classes, and classes without methods (data classes, interfaces) are left
 Per file: SLOC, function count, comment lines, TODO/FIXME/HACK/XXX count, import count and
 duplication %. Duplication counts lines that belong to a run of 6 or more consecutive
 significant lines (3 or more tokens each) that also appears elsewhere in this file or
-another one. Comments and whitespace are ignored, and string and number literals are
-normalized. With git, each file also gets commits and distinct authors within `--since`,
+another one. Comments and whitespace are ignored. Inside functions, string and number
+literals are normalized, so copied logic with different constants still matches. Outside
+functions they are kept as written, so settings or locale files that share a layout but not
+their values are not copies. Import, package and namespace lines (and `require("…")` in
+JavaScript) are left out, since many files open with the same ones. With git, each file also gets commits and distinct authors within `--since`,
 plus a **hotspot** score of `churn × (100 − score)`.
 
 ## Scoring

@@ -85,7 +85,16 @@ class WalkResult:
     comments: list[str]
     import_count: int
     line_tokens: dict[int, list[bytes]]
+    # Import, package and namespace lines: the same in many files, so never duplication.
+    boilerplate_rows: set[int] = field(default_factory=set)
     classes: list[ClassMetrics] = field(default_factory=list)
+
+
+# Package / file-wide namespace declarations (a namespace with a body is real code).
+HEADER_NODES = frozenset({
+    "package_clause", "package_declaration", "package_header",
+    "file_scoped_namespace_declaration", "namespace_definition",
+})
 
 
 class _Lines:
@@ -96,14 +105,22 @@ class _Lines:
         self.comment_rows = bytearray(total_lines)
         self.comments: list[str] = []
         self.tokens: dict[int, list[bytes]] = {}
+        self.boilerplate: set[int] = set()
 
-    def code(self, node) -> None:
+    def mark_boilerplate(self, node) -> None:
+        self.boilerplate.update(range(node.start_point[0], node.end_point[0] + 1))
+
+    def code(self, node, in_fn: bool = True) -> None:
         sr, er = node.start_point[0], node.end_point[0]
         if node.end_byte <= node.start_byte:
             return  # zero-width (missing) node
         for r in range(sr, er + 1):
             self.code_rows[r] = 1
-        self.tokens.setdefault(sr, []).append(b"$L" if sx.is_literal(node.type) else node.text)
+        # Inside functions, copied logic often differs only in its literals, so they are
+        # normalized. Outside, the literals are the content (constants, settings, locale
+        # tables): normalized, every such file would look like a copy of the others.
+        literal = in_fn and sx.is_literal(node.type)
+        self.tokens.setdefault(sr, []).append(b"$L" if literal else node.text)
 
     def comment(self, node) -> None:
         for r in range(node.start_point[0], node.end_point[0] + 1):
@@ -130,7 +147,7 @@ class _Walker:
             if node.type in spec.comment_nodes or sx.is_docstring(node, spec):
                 self.lines.comment(node)
             elif node.child_count == 0:
-                self.lines.code(node)
+                self.lines.code(node, frame.fn is not None)
                 if frame.fn is not None and not node.is_named and node.type in spec.bool_ops:
                     self.bool_op(node, frame.fn)
             else:
@@ -157,6 +174,11 @@ class _Walker:
         spec, t = self.spec, node.type
         if t in spec.import_nodes:
             self.imports += 1
+            self.lines.mark_boilerplate(node)
+        elif t in HEADER_NODES and node.child_by_field_name("body") is None:
+            self.lines.mark_boilerplate(node)
+        elif t == "call_expression" and sx.is_require(node):
+            self.lines.mark_boilerplate(node)
         if t in spec.function_nodes and (not spec.body_required or sx.has_body(node)):
             return self.enter_function(node, f, sx.fn_name(node) or sx.lambda_name(node))
         if t in spec.lambda_nodes:
@@ -366,5 +388,6 @@ def walk(tree, spec: LanguageSpec, total_lines: int) -> WalkResult:
         comments=w.lines.comments,
         import_count=w.imports,
         line_tokens=w.lines.tokens,
+        boilerplate_rows=w.lines.boilerplate,
         classes=classes,
     )
