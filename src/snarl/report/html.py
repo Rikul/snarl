@@ -41,10 +41,10 @@ def _file_data(f: FileMetrics) -> dict:
 def render(report: Report, all_files: bool = False) -> str:
     """The page. Files that score 100 are counted but not listed unless `all_files`: there
     is nothing to refactor in them, and a big repository has thousands."""
-    ranked = sorted_files(report)
+    listed = [f for f in sorted_files(report) if all_files or not is_perfect(f)]
     summary = report.summary()
     data = {"summary": summary, "function_fields": FUNCTION_FIELDS,
-            "files": [_file_data(f) for f in ranked if all_files or not is_perfect(f)]}
+            "files": [_file_data(f) for f in listed]}
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     env = Environment(autoescape=select_autoescape(["html", "j2"]))
     template = env.from_string(
@@ -52,8 +52,9 @@ def render(report: Report, all_files: bool = False) -> str:
     )
     return template.render(
         summary=summary,
-        # `ranked` is sorted worst-first, so this is the same ranking the page opens with.
-        top_files=ranked[:NOSCRIPT_ROWS],
+        # `listed` is sorted worst-first, so this is the same ranking the page opens with.
+        top_files=listed[:NOSCRIPT_ROWS],
+        omitted=len(report.files) - len(listed),
         payload=payload,
         grade_cutoffs=[list(g) for g in scoring.GRADES],
         # Thresholds for the column tooltips, so they always match the scoring.

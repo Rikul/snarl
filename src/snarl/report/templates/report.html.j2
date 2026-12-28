@@ -242,6 +242,7 @@
     <div class="empty">
       Sorting, filtering and the chart need JavaScript. Without it only the
       worst files are listed, below. For the full data, run snarl with --json.
+      {% if omitted %}Files that score 100 are not listed ({{ omitted }}).{% endif %}
     </div>
     <div class="scroll">
       <table>

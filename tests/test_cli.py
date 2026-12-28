@@ -71,6 +71,8 @@ def test_html_lists_files_that_score_100_only_on_request(tmp_path, fixtures_dir)
 
     listed = {f["path"]: f for f in data["files"]}
     every = {f["path"]: f for f in full["files"]}
+    # Nor in the table shown without JavaScript.
+    assert "perfect.py" not in (tmp_path / "r.html").read_text()
     assert "perfect.py" not in listed and every["perfect.py"]["score"] == 100
     assert every["dead.py"]["score"] == 100 and "dead.py" in listed
     assert all(f["score"] == 100 for p, f in every.items() if p not in listed)
