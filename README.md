@@ -83,6 +83,7 @@ snarl path/to/project
 
 # HTML report (writes snarl-report.html) or JSON
 snarl src --html
+snarl src --html --all-files   # list the files that score 100 too
 snarl --json -o health.json
 
 # Only the flagged functions, ranked across the whole repo
@@ -110,6 +111,7 @@ snarl --min-score 60 --min-function-score 40
 | `--sort score\|hotspot\|ccn\|loc` | Ranking used by both sections |
 | `--top N` | Rows per section (default 40, 0 = all). Text output says how many rows were left out. In JSON it limits `worst_functions` only; `worst_functions_total` gives the full count |
 | `--flagged` | Show only flagged functions in the function section |
+| `--all-files` | List every file in the HTML report. By default files that score 100 are counted but not listed, which keeps the report of a big repository small |
 | `--min-score N` | Exit 1 if any file scores below N |
 | `--min-function-score N` | Exit 1 if any function scores below N |
 
@@ -148,6 +150,9 @@ schema version 2 changed: in version 1 both were always set.)
 - **HTML**: a single self-contained page (no network). It has:
   - summary cards and the grade distribution, both rendered without JavaScript
   - a collapsible list of the files that were skipped, and why
+  - every file that scores below 100, with all its functions and classes. Files that score
+    100 count in the totals but are not listed, unless they hold a flagged function or a god
+    class, or you pass `--all-files`
   - column headers with a tooltip explaining each metric and its thresholds
   - a **Files** tab: the directory tree, folders first, showing each folder's flagged
     function and flagged file counts instead of a folder grade or total file count (sorted
@@ -157,12 +162,12 @@ schema version 2 changed: in version 1 both were always set.)
     column clicked. A file's function count links to
     its functions in the Functions tab. With git, the table also shows churn, hotspot,
     and the date of the last change, plus imports and comment density %
-  - a **Functions** tab: every function in the repo, with a "flagged only" toggle. Each
+  - a **Functions** tab: every function in the listed files, with a "flagged only" toggle. Each
     location links back to its file in the Files tab. 2000 rows are shown at a time, with a
     button for the rest
   - a search box that filters the current tab, highlights what matched and lists the
     matching functions first
-  - a **Classes** tab: every class with its WMC, methods and SLOC; "flagged only" shows the
+  - a **Classes** tab: every class in the listed files with its WMC, methods and SLOC; "flagged only" shows the
     god classes. Locations link to the Files tab too
   - a **Hotspots** tab, with git: churn against health, where bottom right is where to
     refactor first. Hover a dot for its file; click it to open the file in the Files tab
