@@ -141,13 +141,16 @@ def project_name(path: Path, git_root: Path | None) -> str:
               help="Rows per section (0 = all). In JSON, limits worst_functions only.")
 @click.option("--flagged", "flagged_only", is_flag=True,
               help="Show only flagged functions in the function section.")
+@click.option("--all-files", is_flag=True,
+              help="List every file in the HTML report. By default files that score 100 "
+                   "are only counted, to keep the report small.")
 @click.option("--min-score", type=float, metavar="N",
               help="Exit with code 1 if any file scores below N.")
 @click.option("--min-function-score", type=float, metavar="N",
               help="Exit with code 1 if any function scores below N.")
 @click.version_option(__version__, prog_name="snarl")
 def main(path, as_json, as_html, output, since, lang_csv, excludes, view, sort, top,
-         flagged_only, min_score, min_function_score):
+         flagged_only, all_files, min_score, min_function_score):
     """Score code health per file and per function, to show what to refactor first.
 
     Analyzes PATH (default: the current directory).
@@ -176,6 +179,8 @@ def main(path, as_json, as_html, output, since, lang_csv, excludes, view, sort, 
             warn(f"{', '.join(ignored)} {verb} ignored with --html")
     elif fmt == "json" and view != "all":
         warn("--view is ignored with --json")
+    if all_files and fmt != "html":
+        warn("--all-files only applies to --html")
 
     report = build_report(path, since=since, langs=langs, excludes=excludes)
 
@@ -186,7 +191,7 @@ def main(path, as_json, as_html, output, since, lang_csv, excludes, view, sort, 
     elif fmt == "json":
         rendered = json_out.render(report, sort=sort, top=top, flagged_only=flagged_only)
     else:
-        rendered = html.render(report)
+        rendered = html.render(report, all_files=all_files)
 
     if output is None:
         sys.stdout.write(rendered)

@@ -54,6 +54,39 @@ def test_html_output(tmp_path, fixtures_dir):
     assert html.startswith("<!DOCTYPE html>") and "tangled" in html and "<script" in html
 
 
+def html_data(root, out, *flags):
+    res = CliRunner().invoke(main, [root, "--html", "-o", str(out), *flags])
+    assert res.exit_code == 0, res.output
+    payload = out.read_text().split('<script id="data" type="application/json">')[1]
+    return json.loads(payload.split("</script>")[0])
+
+
+def test_html_lists_files_that_score_100_only_on_request(tmp_path, fixtures_dir):
+    root = project(tmp_path, fixtures_dir)
+    (root / "perfect.py").write_text("def f():\n    return 1\n")
+    # Scores 100 too, but unreachable code is flagged: it must stay listed.
+    (root / "dead.py").write_text("def f():\n    return 1\n    print(2)\n")
+    data = html_data(str(root), tmp_path / "r.html")
+    full = html_data(str(root), tmp_path / "full.html", "--all-files")
+
+    listed = {f["path"]: f for f in data["files"]}
+    every = {f["path"]: f for f in full["files"]}
+    assert "perfect.py" not in listed and every["perfect.py"]["score"] == 100
+    assert every["dead.py"]["score"] == 100 and "dead.py" in listed
+    assert all(f["score"] == 100 for p, f in every.items() if p not in listed)
+    assert all(every[p] == f for p, f in listed.items())  # all functions of a listed file
+    # Totals still count every file, so the page can say how many it left out.
+    assert data["summary"]["files"] == full["summary"]["files"] == len(every)
+    fn = dict(zip(data["function_fields"], listed["tangled.py"]["functions"][0], strict=True))
+    assert fn["name"] == "tangled" and fn["flagged"]
+
+
+def test_all_files_warns_without_html(tmp_path, fixtures_dir):
+    root = str(project(tmp_path, fixtures_dir))
+    res = CliRunner().invoke(main, [root, "--all-files"])
+    assert "--all-files only applies to --html" in stderr(res)
+
+
 def test_json_and_html_together_is_an_error(tmp_path, fixtures_dir):
     res = CliRunner().invoke(main, [str(project(tmp_path, fixtures_dir)),
                                     "--json", "--html"])
