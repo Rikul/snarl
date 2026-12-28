@@ -616,7 +616,10 @@
   function omittedNote() {
     const n = S.files - DATA.files.length;
     if (!n || state.flagged || (state.tab === "functions" && state.file)) return "";
-    return `<div class="empty">${n === 1 ? "1 file that scores 100 is" : `${n} files that score 100 are`}
+    // The counter's total covers the whole repo: say what makes up the difference.
+    const held = { functions: S.functions - FUNCS.length, classes: S.classes - CLASSES.length }[state.tab];
+    return `<div class="empty">${n === 1 ? "1 file that scores 100" : `${n} files that score 100`}${
+      held ? ` (${state.tab} in ${n === 1 ? "it" : "them"}: ${held})` : ""} ${n === 1 ? "is" : "are"}
       not listed, to keep this report small. Run snarl with <code>--all-files</code> to include
       ${n === 1 ? "it" : "them"}.</div>`;
   }
